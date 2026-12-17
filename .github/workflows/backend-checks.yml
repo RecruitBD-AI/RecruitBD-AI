@@ -1,10 +1,10 @@
 name: Backend checks
 on:
   pull_request:
-    paths: ["backend/**", "scripts/**", "tests/**", "pyproject.toml", "uv.lock", "Dockerfile", ".github/workflows/backend-checks.yml"]
+    paths: ["backend/**", "scripts/**", "eval/**", "ml/**", "tests/**", "pyproject.toml", "uv.lock", "Dockerfile", ".github/workflows/backend-checks.yml"]
   push:
     branches: [main, rewrite]
-    paths: ["backend/**", "scripts/**", "tests/**", "pyproject.toml", "uv.lock"]
+    paths: ["backend/**", "scripts/**", "eval/**", "ml/**", "tests/**", "pyproject.toml", "uv.lock"]
 permissions:
   contents: read
 jobs:

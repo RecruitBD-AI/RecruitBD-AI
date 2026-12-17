@@ -1,64 +1,49 @@
 # RecruitBD-AI
 
-RecruitBD-AI parses CVs and ranks active Bangladesh job listings. The Python backend uses hosted structured parsing, bounded document extraction and local quantized ONNX retrieval. The React frontend uses Zustand and React Query to integrate with the v2 API.
+RecruitBD-AI parses CVs (PDF, DOCX, scanned PDFs, and images) and ranks active Bangladesh job listings using hybrid quantized ONNX retrieval, Bangladesh domain taxonomies, optional LightGBM Learning-to-Rank reranking, and an on-demand EN/BN AI Career Advisor.
 
-## Backend setup
+## Key Capabilities
 
-The rewrite uses FastAPI, Pydantic Settings, hosted Gemini CV parsing, a quantized ONNX matcher and immutable job snapshots built in nightly CI. Ollama is optional on a separate server. Production targets one worker on 2 vCPU / 1 GiB RAM.
+- **Multimodal CV Parsing**: Bounded subprocess PDF/DOCX extraction + automatic Gemini multimodal fallback for scanned PDFs and PNG/JPG/WebP CVs, plus a manual profile builder.
+- **Bangladesh Domain Intelligence**: 64 districts / 8 divisions / Dhaka & Chattogram metro zones, 300+ multi-sector skills (IT, Banking/Finance, RMG/Textiles, Engineering, Sales/Marketing, HR/NGO/Healthcare/Education), Bangla/English aliases, and BDT salary parsing.
+- **Hybrid Retrieval & ML Pipeline**: CPU INT8 ONNX bi-encoder + BM25 retrieval, shared 18-feature extractor, optional LightGBM LambdaRank ONNX reranker (`ltr-v2`), distilled student job extractor, bilingual IR/CV-parse evaluation harness (`eval/`), and turnkey Colab/Kaggle training notebooks (`ml/notebooks/`).
+- **AI Career Advisor & Candidate Workflow**: On-demand grounded fit explanation, CV bullet tips, and skill roadmap (`POST /advise-match`), full job detail inspection (`GET /jobs/{job_id}`), side-by-side comparison, UTF-8 CSV export, EN/বাংলা UI toggle, and an optional Supabase-synced Saved Jobs & Application Tracker with Postgres RLS.
 
-Run from the repository root with Python 3.13 and uv 0.12.22:
+## Backend Setup
+
+Run from the repository root with Python 3.13 and `uv`:
 
 ```bash
-uv sync --locked --group index
-uv run --locked --group index pytest -q
+uv sync --locked --group dev --group index
 uv run --locked ruff check .
+uv run --locked ruff format --check .
+uv run --locked --group dev --group index pytest -q
 ```
 
-Copy `.env.example` to the root `.env`, configure the parsing provider, prepare the pinned model and build/activate a compatible snapshot. Then run:
+Copy `.env.example` to `.env`, set `GOOGLE_API_KEY`, prepare the pinned model, and build/activate a local snapshot:
 
 ```bash
+uv run --locked --group index python -m scripts.prepare_model --revision faf4aa4225822f3bc6376869cb1164e8e3feedd0 --output backend/models/embedding
+uv run --locked --group index python -m backend.scraper --output backend/data/jobs.csv --limit 200
+uv run --locked python -m backend.indexer --csv backend/data/jobs.csv --model-dir backend/models/embedding --output backend/index/snapshots/local-v2 --archive work/local-v2.zip --build-id local-v2
+printf %s local-v2 > backend/index/current.txt
 uv run --locked recruitbd-ai --host 127.0.0.1 --port 8000
 ```
 
-See [the backend implementation guide](docs/backend/IMPLEMENTATION.md) for the exact model/index commands, API contract, nightly publication, Docker setup and migration checks. No model downloads or index builds occur at API startup. Build a compatible snapshot using the guide before serving matches.
-
-The frontend supports the v2 profile/preferences request and matching response envelope, including warnings and nullable score components. Backend parsing can be tested through `/docs`; `/health` reports liveness and `/readyz` reports readiness.
+See [docs/backend/IMPLEMENTATION.md](docs/backend/IMPLEMENTATION.md) for deployment & nightly snapshot details, [docs/ml/MODEL_CARD.md](docs/ml/MODEL_CARD.md) for ML training/evaluation workflows, and [backend/migrations/001_initial.sql](backend/migrations/001_initial.sql) for the optional Supabase Postgres + RLS schema.
 
 ## Frontend Setup
 
-The frontend uses React, TypeScript, Zustand, React Query and shadcn/ui. See [its implementation and validation guide](frontend/README.md).
+```bash
+cd frontend
+bun install --frozen-lockfile
+bun run api:types
+bun run dev
+```
 
-1. **Navigate to the Frontend Directory**
+Validation:
 
-   ```bash
-   cd frontend
-   ```
-
-2. **Install Dependencies**
-
-   ```bash
-   bun install --frozen-lockfile
-   ```
-
-3. **Configure Environment Variables**
-   Ensure the frontend knows how to communicate with the backend. Check the `.env` file in the `frontend/` directory (or create one):
-
-   ```env
-   VITE_API_URL="http://localhost:8000"
-   ```
-
-   _(Note: The backend defaults to 8000, so ensure this matches)._
-
-4. **Run the Frontend Server**
-
-   ```bash
-   bun run dev
-   ```
-
-   _The frontend will typically run at `http://localhost:5173`._
-
-## Backend API
-
-Upload PDF/DOCX CVs to `POST /parse-cv`, review the returned profile, then submit `{cv, preferences}` to `POST /match-jobs?top=10`. The response is an envelope containing matches, corpus/candidate counts, snapshot identity and warnings. Scores indicate relative fit; unknown requirements remain explicit.
-
-The backend implementation lives directly in `backend/*.py`; maintenance commands live in `scripts/`. Root `pyproject.toml` and `uv.lock` define its dependencies. The nightly v2 workflow publishes validated snapshots, and the runtime validates/downloads them hourly.
+```bash
+cd frontend
+bun run typecheck && bun run lint && bun run test && bun run build
+```
