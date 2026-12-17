@@ -70,8 +70,11 @@ export interface Health {
   status: "ok" | "degraded";
   ready: boolean;
   model_loaded: boolean;
+  reranker_loaded?: boolean;
   jobs_indexed: number;
   parser_configured: boolean;
+  advisor_configured?: boolean;
+  accounts_enabled?: boolean;
   provider_reachable: "not_checked";
   snapshot: {
     available: boolean;
@@ -82,6 +85,52 @@ export interface Health {
   };
 }
 
+export interface JobDetail {
+  job_id: string;
+  job_title: string;
+  company: string;
+  location: string;
+  salary_range: string;
+  salary_min: number | null;
+  salary_max: number | null;
+  deadline: string;
+  description: string;
+  skills: string[];
+  required_years: number | null;
+  degree_level: number | null;
+  degree_fields: string[];
+  education_requirements: string;
+  workplace: "remote" | "office" | "hybrid" | "unknown";
+  nature: string;
+  sector?: string;
+  seniority?: "intern" | "junior" | "mid" | "senior" | "lead" | "unknown";
+}
+
+export interface MatchAdvice {
+  job_id: string;
+  language: "en" | "bn";
+  fit_summary: string;
+  strengths: string[];
+  cv_improvements: string[];
+  skill_roadmap: string[];
+  disclaimer: string;
+}
+
+export type SavedJobStatus = "saved" | "applied" | "interviewing" | "offer" | "rejected";
+
+export interface SavedJobRecord {
+  job_id: string;
+  job_title: string;
+  company: string;
+  location: string;
+  salary_range: string;
+  deadline: string | null;
+  match_score: number | null;
+  status: SavedJobStatus;
+  notes: string;
+  updated_at?: string | null;
+}
+
 export type SortBy = "score" | "skill" | "exp" | "edu";
-export const VIEWS = ["upload", "parse", "profile", "match", "results"] as const;
+export const VIEWS = ["upload", "parse", "profile", "match", "results", "tracker"] as const;
 export type AppView = (typeof VIEWS)[number];

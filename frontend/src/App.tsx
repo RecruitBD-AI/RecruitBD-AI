@@ -1,14 +1,19 @@
 import { BackendStatus } from "@/components/ui/backend-status";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { StepBar } from "@/components/ui/step-bar";
 import { ThemeToggle } from "@/components/ui/theme-toggle";
 import { ProfileView } from "@/components/views/ProfileView";
 import { ProgressView } from "@/components/views/ProgressView";
 import { ResultsView } from "@/components/views/ResultsView";
+import { TrackerView } from "@/components/views/TrackerView";
 import { UploadView } from "@/components/views/UploadView";
+import { TRANSLATIONS } from "@/i18n/translations";
 import { errorMessage } from "@/lib/api";
 import { useRecruitmentWorkflow } from "@/lib/queries";
 import { useRecruitmentStore } from "@/lib/store";
 import { VIEWS, type AppView } from "@/lib/types";
+import { BookmarkIcon, LanguagesIcon } from "lucide-react";
 import React, { useEffect } from "react";
 
 export default function App() {
@@ -16,11 +21,16 @@ export default function App() {
   const cv = useRecruitmentStore((state) => state.cvDraft);
   const session = useRecruitmentStore((state) => state.session);
   const revision = useRecruitmentStore((state) => state.revision);
+  const language = useRecruitmentStore((state) => state.language);
   const workflow = useRecruitmentWorkflow();
 
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: "smooth" });
   }, [view]);
+
+  useEffect(() => {
+    document.documentElement.lang = language;
+  }, [language]);
 
   const handleRestart = () => {
     useRecruitmentStore.getState().restart();
@@ -66,15 +76,38 @@ export default function App() {
               onRestart={handleRestart}
             />
           )}
+        {view === "tracker" && (
+          <TrackerView
+            onBack={() => {
+              const store = useRecruitmentStore.getState();
+              store.setView(
+                workflow.match.data &&
+                  workflow.match.variables?.session === session &&
+                  workflow.match.variables?.revision === revision
+                  ? "results"
+                  : store.cvDraft
+                    ? "profile"
+                    : "upload",
+              );
+            }}
+          />
+        )}
       </main>
       {view !== "parse" && view !== "match" && <Footer />}
     </div>
   );
 }
 function NavBar({ view, onRestart }: { view: AppView; onRestart: () => void }) {
+  const language = useRecruitmentStore((state) => state.language);
+  const setLanguage = useRecruitmentStore((state) => state.setLanguage);
+  const savedCount = useRecruitmentStore((state) => state.savedJobs.length);
+  const setView = useRecruitmentStore((state) => state.setView);
+  const t = TRANSLATIONS[language];
+  const stepIndex = VIEWS.slice(0, 5).indexOf(view as (typeof VIEWS)[number]);
+
   return (
     <nav className="bg-background border-border sticky top-0 z-50 border-b backdrop-blur-md">
-      <div className="mx-auto flex h-14 max-w-245 items-center justify-between gap-4 px-6">
+      <div className="mx-auto flex h-14 max-w-245 items-center justify-between gap-3 px-6">
         <div className="flex flex-wrap items-center gap-5">
           <button
             type="button"
@@ -85,8 +118,38 @@ function NavBar({ view, onRestart }: { view: AppView; onRestart: () => void }) {
             recruit<span className="text-primary font-serif">.</span>
           </button>
         </div>
-        {view !== "upload" ? <StepBar current={VIEWS.indexOf(view)} /> : <BackendStatus />}
-        <ThemeToggle />
+        {view !== "upload" && view !== "tracker" && stepIndex >= 0 ? (
+          <StepBar current={stepIndex} />
+        ) : (
+          <BackendStatus />
+        )}
+        <div className="flex items-center gap-1.5">
+          <Button
+            type="button"
+            variant={view === "tracker" ? "secondary" : "ghost"}
+            size="sm"
+            onClick={() => setView("tracker")}
+          >
+            <BookmarkIcon className="size-4" />
+            <span className="hidden sm:inline">{t.tracker}</span>
+            {savedCount > 0 && (
+              <Badge variant="secondary" className="ml-0.5 px-1.5 py-0 text-[10px]">
+                {savedCount}
+              </Badge>
+            )}
+          </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            aria-label="Toggle language"
+            onClick={() => setLanguage(language === "en" ? "bn" : "en")}
+          >
+            <LanguagesIcon className="size-4" />
+            <span className="text-xs font-medium">{language === "en" ? "বাংলা" : "EN"}</span>
+          </Button>
+          <ThemeToggle />
+        </div>
       </div>
     </nav>
   );

@@ -1,5 +1,14 @@
 import { readCV, readHealth, readMatches } from "./contracts";
-import type { CVData, Health, MatchRequest, MatchResponse } from "./types";
+import type {
+  CVData,
+  Health,
+  JobDetail,
+  MatchAdvice,
+  MatchRequest,
+  MatchResponse,
+  SavedJobRecord,
+  SavedJobStatus,
+} from "./types";
 
 export const API_URL = (import.meta.env?.VITE_API_URL?.trim() || "http://localhost:8000").replace(
   /\/+$/,
@@ -95,6 +104,77 @@ export async function matchJobs(
 
 export async function checkHealth(signal?: AbortSignal): Promise<Health> {
   return readHealth(await request("/health", { signal }, 10_000));
+}
+
+export function fetchJobDetail(jobId: string, signal?: AbortSignal): Promise<JobDetail> {
+  return request(`/jobs/${encodeURIComponent(jobId)}`, { signal }, 15_000);
+}
+
+export function fetchMatchAdvice(
+  cv: CVData,
+  jobId: string,
+  language: "en" | "bn",
+  signal?: AbortSignal,
+): Promise<MatchAdvice> {
+  return request(
+    "/advise-match",
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ cv, job_id: jobId, language }),
+      signal,
+    },
+    60_000,
+  );
+}
+
+export function fetchSavedJobs(token: string, signal?: AbortSignal): Promise<SavedJobRecord[]> {
+  return request(
+    "/me/saved-jobs",
+    { headers: { Authorization: `Bearer ${token}` }, signal },
+    15_000,
+  );
+}
+
+export function upsertSavedJobRemote(
+  token: string,
+  record: Omit<SavedJobRecord, "updated_at">,
+): Promise<SavedJobRecord> {
+  return request(
+    "/me/saved-jobs",
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+      body: JSON.stringify(record),
+    },
+    15_000,
+  );
+}
+
+export function patchSavedJobRemote(
+  token: string,
+  jobId: string,
+  patch: { status?: SavedJobStatus; notes?: string },
+): Promise<SavedJobRecord> {
+  return request(
+    `/me/saved-jobs/${encodeURIComponent(jobId)}`,
+    {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+      body: JSON.stringify(patch),
+    },
+    15_000,
+  );
+}
+
+export async function deleteSavedJobRemote(token: string, jobId: string): Promise<void> {
+  const response = await fetch(`${API_URL}/me/saved-jobs/${encodeURIComponent(jobId)}`, {
+    method: "DELETE",
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (!response.ok && response.status !== 204) {
+    throw new ApiError("Could not delete saved job.", response.status);
+  }
 }
 
 export function errorMessage(error: unknown): string {

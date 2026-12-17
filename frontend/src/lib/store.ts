@@ -1,10 +1,14 @@
 import { create } from "zustand";
+import type { Language } from "@/i18n/translations";
 import type {
   AppView,
   CVData,
   EducationEntry,
   ExperienceEntry,
+  JobMatch,
   Preferences,
+  SavedJobRecord,
+  SavedJobStatus,
   SortBy,
 } from "./types";
 
@@ -39,6 +43,19 @@ interface RecruitmentState {
   session: number;
   revision: number;
   uploadError: string | null;
+  language: Language;
+  compareIds: string[];
+  savedJobs: SavedJobRecord[];
+  authToken: string | null;
+  authEmail: string | null;
+  setLanguage: (language: Language) => void;
+  toggleCompare: (jobId: string) => void;
+  clearCompare: () => void;
+  toggleSaveJob: (job: JobMatch) => void;
+  setSavedJobs: (jobs: SavedJobRecord[]) => void;
+  updateSavedJobLocal: (jobId: string, patch: { status?: SavedJobStatus; notes?: string }) => void;
+  removeSavedJobLocal: (jobId: string) => void;
+  setAuthSession: (token: string | null, email: string | null) => void;
   setFile: (file: File | null) => void;
   selectDemo: () => void;
   startManualProfile: () => void;
@@ -84,6 +101,51 @@ export const useRecruitmentStore = create<RecruitmentState>()((set) => ({
   ...defaults(),
   session: 0,
   revision: 0,
+  language: "en",
+  compareIds: [],
+  savedJobs: [],
+  authToken: null,
+  authEmail: null,
+  setLanguage: (language) => set({ language }),
+  toggleCompare: (jobId) =>
+    set((state) => {
+      if (state.compareIds.includes(jobId)) {
+        return { compareIds: state.compareIds.filter((id) => id !== jobId) };
+      }
+      if (state.compareIds.length >= 3) return state;
+      return { compareIds: [...state.compareIds, jobId] };
+    }),
+  clearCompare: () => set({ compareIds: [] }),
+  toggleSaveJob: (job) =>
+    set((state) => {
+      if (state.savedJobs.some((item) => item.job_id === job.job_id)) {
+        return { savedJobs: state.savedJobs.filter((item) => item.job_id !== job.job_id) };
+      }
+      const next: SavedJobRecord = {
+        job_id: job.job_id,
+        job_title: job.job_title,
+        company: job.company,
+        location: job.location,
+        salary_range: job.salary_range,
+        deadline: job.deadline || null,
+        match_score: job.final_score,
+        status: "saved",
+        notes: "",
+      };
+      return { savedJobs: [next, ...state.savedJobs] };
+    }),
+  setSavedJobs: (savedJobs) => set({ savedJobs }),
+  updateSavedJobLocal: (jobId, patch) =>
+    set((state) => ({
+      savedJobs: state.savedJobs.map((item) =>
+        item.job_id === jobId ? { ...item, ...patch } : item,
+      ),
+    })),
+  removeSavedJobLocal: (jobId) =>
+    set((state) => ({
+      savedJobs: state.savedJobs.filter((item) => item.job_id !== jobId),
+    })),
+  setAuthSession: (authToken, authEmail) => set({ authToken, authEmail }),
   setFile: (file) =>
     set((state) => ({
       file,

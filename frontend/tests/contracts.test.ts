@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { ApiError, API_URL, errorMessage, matchJobs, parseCV } from "../src/lib/api";
 import { DEMO_CV, demoMatchResponse } from "../src/lib/demo";
-import { formatDeadline, sortMatches } from "../src/lib/results";
+import { buildMatchesCsv, formatDeadline, sortMatches } from "../src/lib/results";
 import { useRecruitmentStore } from "../src/lib/store";
 import { MAX_UPLOAD_BYTES, validateFile, validateMatchRequest } from "../src/lib/validation";
 
@@ -203,5 +203,32 @@ describe("results", () => {
 
   test("formats ISO deadlines without shifting the calendar day", () => {
     expect(formatDeadline("2026-12-31")).toBe("31 Dec 2026");
+  });
+
+  test("exports UTF-8 BOM CSV and manages compare and saved tracker state", () => {
+    const matches = demoMatchResponse(preferences, 4).matches;
+    const csv = buildMatchesCsv(matches);
+    expect(csv.startsWith("\uFEFFRank,Job ID")).toBe(true);
+    expect(csv).toContain("Senior Python Developer");
+
+    const store = useRecruitmentStore.getState();
+    store.toggleCompare("demo-101");
+    store.toggleCompare("demo-102");
+    store.toggleCompare("demo-103");
+    store.toggleCompare("demo-104"); // capped at 3
+    expect(useRecruitmentStore.getState().compareIds).toEqual(["demo-101", "demo-102", "demo-103"]);
+    useRecruitmentStore.getState().clearCompare();
+    expect(useRecruitmentStore.getState().compareIds).toEqual([]);
+
+    store.toggleSaveJob(matches[0]);
+    expect(useRecruitmentStore.getState().savedJobs).toHaveLength(1);
+    store.updateSavedJobLocal("demo-101", { status: "applied", notes: "Sent CV" });
+    expect(useRecruitmentStore.getState().savedJobs[0].status).toBe("applied");
+    store.removeSavedJobLocal("demo-101");
+    expect(useRecruitmentStore.getState().savedJobs).toHaveLength(0);
+
+    store.setLanguage("bn");
+    expect(useRecruitmentStore.getState().language).toBe("bn");
+    store.setLanguage("en");
   });
 });

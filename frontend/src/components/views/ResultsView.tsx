@@ -22,17 +22,26 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Separator } from "@/components/ui/separator";
+import { CareerAdvisorPanel } from "@/components/views/CareerAdvisorPanel";
+import { JobComparePanel } from "@/components/views/JobComparePanel";
+import { JobDetailPanel } from "@/components/views/JobDetailPanel";
+import { TRANSLATIONS } from "@/i18n/translations";
+import { deleteSavedJobRemote, upsertSavedJobRemote } from "@/lib/api";
 import type { JobMatch, MatchResponse, SortBy } from "@/lib/types";
 import { useRecruitmentStore } from "@/lib/store";
-import { formatDeadline, sortMatches } from "@/lib/results";
+import { buildMatchesCsv, formatDeadline, sortMatches } from "@/lib/results";
 import { cn } from "@/lib/utils";
 import {
   ArrowLeftIcon,
+  BookmarkCheckIcon,
+  BookmarkIcon,
   BriefcaseIcon,
   CalendarIcon,
   ChevronDownIcon,
+  DownloadIcon,
   ExternalLinkIcon,
   FrownIcon,
+  GitCompareArrowsIcon,
   ListIcon,
   MapPinIcon,
   MinusIcon,
@@ -54,11 +63,38 @@ export function ResultsView({ response, onBack, onRestart }: ResultsViewProps) {
   const minScore = useRecruitmentStore((state) => state.minScore);
   const sortBy = useRecruitmentStore((state) => state.sortBy);
   const isDemo = useRecruitmentStore((state) => state.isDemo);
+  const language = useRecruitmentStore((state) => state.language);
+  const compareIds = useRecruitmentStore((state) => state.compareIds);
+  const clearCompare = useRecruitmentStore((state) => state.clearCompare);
+  const [searchQuery, setSearchQuery] = useState("");
+  const t = TRANSLATIONS[language];
   const matches = response.matches;
   const name = cvData?.name || "Candidate";
 
   const sorted = sortMatches(matches, sortBy);
-  const filtered = sorted.filter((j) => j.final_score >= minScore);
+  const needle = searchQuery.trim().toLowerCase();
+  const filtered = sorted.filter((j) => {
+    if (j.final_score < minScore) return false;
+    if (!needle) return true;
+    return (
+      j.job_title.toLowerCase().includes(needle) ||
+      j.company.toLowerCase().includes(needle) ||
+      j.location.toLowerCase().includes(needle) ||
+      j.matched_skills.some((s) => s.toLowerCase().includes(needle))
+    );
+  });
+  const comparedJobs = matches.filter((m) => compareIds.includes(m.job_id));
+
+  const handleExportCsv = () => {
+    const csv = buildMatchesCsv(filtered);
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `recruitbd-matches-${response.snapshot_version}.csv`;
+    link.click();
+    URL.revokeObjectURL(url);
+  };
 
   const avgScore = sorted.length
     ? Math.round(sorted.reduce((a, b) => a + b.final_score, 0) / sorted.length)
@@ -111,7 +147,19 @@ export function ResultsView({ response, onBack, onRestart }: ResultsViewProps) {
       )}
 
       {/* Controls */}
-      <Controls minScore={minScore} sortBy={sortBy} filtered={filtered} matches={matches} />
+      <Controls
+        minScore={minScore}
+        sortBy={sortBy}
+        searchQuery={searchQuery}
+        onSearchChange={setSearchQuery}
+        onExportCsv={handleExportCsv}
+        filtered={filtered}
+        matches={matches}
+        exportLabel={t.exportCsv}
+        searchPlaceholder={t.searchResults}
+      />
+
+      <JobComparePanel jobs={comparedJobs} onClear={clearCompare} />
 
       {/* Job Cards */}
       {filtered.length === 0 ? (
@@ -232,13 +280,23 @@ const sortItems = [
 function Controls({
   minScore,
   sortBy,
+  searchQuery,
+  onSearchChange,
+  onExportCsv,
   filtered,
   matches,
+  exportLabel,
+  searchPlaceholder,
 }: {
   minScore: number;
   sortBy: string;
+  searchQuery: string;
+  onSearchChange: (value: string) => void;
+  onExportCsv: () => void;
   filtered: JobMatch[];
   matches: JobMatch[];
+  exportLabel: string;
+  searchPlaceholder: string;
 }) {
   const handleMinScoreChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const value = Number(e.target.value);
@@ -253,8 +311,8 @@ function Controls({
   };
 
   return (
-    <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
-      <FieldGroup className="flex-row gap-2">
+    <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
+      <FieldGroup className="flex-row flex-wrap gap-2">
         <Field className="w-auto">
           <FieldLabel htmlFor="min-score">Min Score</FieldLabel>
           <Input
@@ -285,9 +343,29 @@ function Controls({
             </SelectContent>
           </Select>
         </Field>
+        <Field className="min-w-48 flex-1">
+          <FieldLabel htmlFor="results-search">Search</FieldLabel>
+          <Input
+            id="results-search"
+            placeholder={searchPlaceholder}
+            value={searchQuery}
+            onChange={(e) => onSearchChange(e.target.value)}
+          />
+        </Field>
       </FieldGroup>
-      <div className="text-muted-foreground mb-1.5 self-end text-[11px] tracking-widest uppercase">
-        {filtered.length} / {matches.length} results
+      <div className="flex items-center gap-3">
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          disabled={filtered.length === 0}
+          onClick={onExportCsv}
+        >
+          <DownloadIcon className="size-4" /> {exportLabel}
+        </Button>
+        <div className="text-muted-foreground text-[11px] tracking-widest uppercase">
+          {filtered.length} / {matches.length} results
+        </div>
       </div>
     </div>
   );
@@ -397,6 +475,37 @@ function JobDetails({
   isDemo: boolean;
 }) {
   const breakdown = job.breakdown;
+  const compareIds = useRecruitmentStore((state) => state.compareIds);
+  const toggleCompare = useRecruitmentStore((state) => state.toggleCompare);
+  const savedJobs = useRecruitmentStore((state) => state.savedJobs);
+  const toggleSaveJob = useRecruitmentStore((state) => state.toggleSaveJob);
+  const authToken = useRecruitmentStore((state) => state.authToken);
+  const language = useRecruitmentStore((state) => state.language);
+  const t = TRANSLATIONS[language];
+  const isSaved = savedJobs.some((item) => item.job_id === job.job_id);
+  const isCompared = compareIds.includes(job.job_id);
+
+  const handleToggleSave = () => {
+    const wasSaved = isSaved;
+    toggleSaveJob(job);
+    if (authToken) {
+      if (wasSaved) {
+        void deleteSavedJobRemote(authToken, job.job_id).catch(() => null);
+      } else {
+        void upsertSavedJobRemote(authToken, {
+          job_id: job.job_id,
+          job_title: job.job_title,
+          company: job.company,
+          location: job.location,
+          salary_range: job.salary_range,
+          deadline: job.deadline || null,
+          match_score: job.final_score,
+          status: "saved",
+          notes: "",
+        }).catch(() => null);
+      }
+    }
+  };
 
   return (
     <div
@@ -454,6 +563,33 @@ function JobDetails({
               </AlertDescription>
             </Alert>
           )}
+        </div>
+
+        <div className="mb-4 flex flex-wrap items-center gap-2">
+          <Button
+            type="button"
+            variant={isSaved ? "secondary" : "outline"}
+            size="sm"
+            onClick={handleToggleSave}
+          >
+            {isSaved ? <BookmarkCheckIcon className="size-4" /> : <BookmarkIcon className="size-4" />}
+            {isSaved ? t.savedJob : t.saveJob}
+          </Button>
+          <Button
+            type="button"
+            variant={isCompared ? "secondary" : "outline"}
+            size="sm"
+            disabled={!isCompared && compareIds.length >= 3}
+            onClick={() => toggleCompare(job.job_id)}
+          >
+            <GitCompareArrowsIcon className="size-4" />
+            {isCompared ? `${t.compareSelected} ✓` : t.compareSelected}
+          </Button>
+        </div>
+
+        <div className="mb-4 space-y-3">
+          <JobDetailPanel jobId={job.job_id} isDemo={isDemo} />
+          <CareerAdvisorPanel job={job} isDemo={isDemo} />
         </div>
 
         <Separator className="mb-3.5" />

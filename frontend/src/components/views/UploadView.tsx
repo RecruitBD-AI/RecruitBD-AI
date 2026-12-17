@@ -2,6 +2,7 @@ import { Badge } from "@/components/ui/badge";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
+import { TRANSLATIONS } from "@/i18n/translations";
 import { useRecruitmentStore } from "@/lib/store";
 import { useBackendHealth } from "@/lib/queries";
 import { validateFile } from "@/lib/validation";
@@ -11,6 +12,7 @@ import {
   BadgeAlertIcon,
   CheckLineIcon,
   FileTextIcon,
+  PenLineIcon,
   SparklesIcon,
   UploadIcon,
   XIcon,
@@ -35,6 +37,9 @@ export function UploadView({ error: parseError, onParse }: UploadViewProps) {
   const uploadError = useRecruitmentStore((state) => state.uploadError);
   const setFile = useRecruitmentStore((state) => state.setFile);
   const onDemo = useRecruitmentStore((state) => state.selectDemo);
+  const onManual = useRecruitmentStore((state) => state.startManualProfile);
+  const language = useRecruitmentStore((state) => state.language);
+  const t = TRANSLATIONS[language];
   const { data: health, isError: healthError } = useBackendHealth();
   const error = uploadError || parseError;
   const canParse = !!(file || isDemo);
@@ -47,31 +52,24 @@ export function UploadView({ error: parseError, onParse }: UploadViewProps) {
         <div className="mb-4 flex items-center gap-2.5">
           <Badge variant="outline" className="bg-primary/15 text-primary tracking-wider">
             <SparklesIcon />
-            New
+            {t.badgeNew}
           </Badge>
-          <span className="text-muted-foreground text-[13px]">
-            Structured CV parsing + hybrid job matching
-          </span>
+          <span className="text-muted-foreground text-[13px]">{t.heroTag}</span>
         </div>
         <h1 className="mb-3.5 font-serif text-[clamp(36px,6vw,58px)] leading-[1.1]">
-          Match your CV to
+          {t.heroTitle1}
           <br />
-          <em className="text-primary">the right jobs.</em>
+          <em className="text-primary">{t.heroTitle2}</em>
         </h1>
-        <p className="text-muted-foreground max-w-120 text-[15px]">
-          Upload your CV to build a structured profile, then rank eligible job listings against your
-          skills, experience, education and preferences.
-        </p>
+        <p className="text-muted-foreground max-w-120 text-[15px]">{t.heroDesc}</p>
       </div>
 
       <div className="grid gap-5 lg:grid-cols-5">
         {/* Upload Card */}
         <Card className="gap-1 overflow-hidden py-2 lg:col-span-3">
           <CardHeader className="border-border border-b pt-4">
-            <p className="mb-0.5 text-sm font-bold">Upload your CV</p>
-            <span className="text-muted-foreground text-xs">
-              PDF, DOCX, or image (PNG/JPG/WebP), max 10 MiB · Scanned PDFs supported
-            </span>
+            <p className="mb-0.5 text-sm font-bold">{t.uploadTitle}</p>
+            <span className="text-muted-foreground text-xs">{t.uploadHint}</span>
           </CardHeader>
 
           <CardContent className="flex flex-1 flex-col px-6 py-4">
@@ -117,17 +115,21 @@ export function UploadView({ error: parseError, onParse }: UploadViewProps) {
             )}
 
             {/* Buttons */}
-            <div className="flex gap-2">
+            <div className="flex flex-wrap gap-2">
               <Button
                 className="flex-1"
                 disabled={!canParse || parserUnavailable}
                 onClick={onParse}
               >
-                <ArrowRightIcon /> Analyze CV
+                <ArrowRightIcon /> {t.analyzeCv}
+              </Button>
+              <Button variant="outline" disabled={canParse} onClick={onManual}>
+                <PenLineIcon />
+                {t.manualProfile}
               </Button>
               <Button variant="outline" disabled={canParse} onClick={onDemo}>
                 <ZapIcon />
-                Demo
+                {t.demo}
               </Button>
             </div>
           </CardContent>

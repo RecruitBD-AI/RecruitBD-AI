@@ -23,3 +23,38 @@ export function formatDeadline(value: string): string {
         timeZone: "UTC",
       }).format(date);
 }
+
+function escapeCsvCell(value: string): string {
+  const safe = /[",\r\n]/.test(value) ? `"${value.replace(/"/g, '""')}"` : value;
+  return safe;
+}
+
+export function buildMatchesCsv(matches: JobMatch[]): string {
+  const header = [
+    "Rank",
+    "Job ID",
+    "Job Title",
+    "Company",
+    "Location",
+    "Salary Range",
+    "Deadline",
+    "Score (%)",
+    "Matched Skills",
+    "Missing Skills",
+    "Requirement Gaps",
+  ];
+  const rows = matches.map((job, i) => [
+    String(i + 1),
+    job.job_id,
+    job.job_title,
+    job.company,
+    job.location,
+    job.salary_range,
+    job.deadline,
+    job.final_score.toFixed(1),
+    job.matched_skills.join("; "),
+    job.missing_skills.join("; "),
+    job.requirement_gaps.join("; "),
+  ]);
+  return "\uFEFF" + [header, ...rows].map((row) => row.map(escapeCsvCell).join(",")).join("\n");
+}
