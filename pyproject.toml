@@ -1,0 +1,62 @@
+[project]
+name = "recruitbd-ai"
+version = "0.1.0"
+description = "RecruitBD AI is a AI-powered CV parser and job matching tool."
+readme = "README.md"
+requires-python = ">=3.13,<3.14"
+authors = [{ name = "Md. Iftakhar Awal Chowdhury", email = "iftakhar.awal@gmail.com" }]
+dependencies = [
+    "fastapi>=0.142.2",
+    "httpx>=0.28.1,<0.29",
+    "python-multipart>=0.0.29,<0.1",
+    "tzdata>=2026.1",
+    "google-genai>=2.27.0",
+    "numpy>=2.5.3",
+    "onnxruntime>=1.30.0,<1.31",
+    "pdfplumber>=0.11.10",
+    "pydantic>=2.13.5",
+    "pydantic-settings>=2.15.0",
+    "python-docx>=1.2.0",
+    "tokenizers>=0.23.2,<0.24",
+    "uvicorn>=0.47.0,<0.48",
+]
+
+[project.scripts]
+recruitbd-ai = "backend.main:main"
+
+[build-system]
+requires = ["uv_build>=0.12.22,<0.13.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = ["pytest>=9.0.3,<10", "ruff>=0.15.12,<0.16", "psutil>=7,<8"]
+index = ["beautifulsoup4>=4.13,<5", "huggingface-hub>=0.34,<2", "fastembed>=0.8.0,<0.9"]
+ml = [
+    "lightgbm>=4.6,<5",
+    "scikit-learn>=1.6,<2",
+    "onnxmltools>=1.13,<2",
+    "onnx>=1.17,<2",
+    "sentence-transformers>=4.0,<6",
+    "datasets>=3.0,<5",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+
+[tool.ruff]
+line-length = 120
+include = ["backend/*.py", "scripts/*.py", "tests/**/*.py"]
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F"]
+
+[tool.uv.build-backend]
+module-root = ""
+module-name = ["backend", "scripts"]
+# Keep local assets, credentials and environments out of distributions.
+# Note: backend/data/taxonomy/*.json is static package data and stays included.
+source-exclude = [
+    "backend/data/*.csv", "backend/data/*.tmp", "backend/index", "backend/models", "backend/sample",
+    "backend/.*",
+]

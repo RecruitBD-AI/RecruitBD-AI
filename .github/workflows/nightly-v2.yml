@@ -1,0 +1,68 @@
+name: Nightly RecruitBD snapshot
+on:
+  schedule:
+    - cron: "0 0 * * *" # Preserve current midnight UTC schedule (06:00 Asia/Dhaka).
+  workflow_dispatch:
+
+concurrency:
+  group: recruitbd-index-publication
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: .
+    env:
+      MODEL_REVISION: ${{ vars.MODEL_REVISION }}
+      MINIMUM_INDEX_JOBS: ${{ vars.MINIMUM_INDEX_JOBS }}
+      HF_HUB_CACHE: /home/runner/.cache/huggingface/hub
+      TOKENIZERS_PARALLELISM: "false"
+      OPENBLAS_NUM_THREADS: "1"
+    steps:
+      - uses: actions/checkout@v6
+      - uses: astral-sh/setup-uv@08807647e7069bb48b6ef5acd8ec9567f424441b
+        with:
+          version: "0.12.22"
+      - uses: actions/cache@v4
+        with:
+          path: /home/runner/.cache/huggingface/hub
+          key: recruitbd-model-${{ vars.MODEL_REVISION }}-${{ hashFiles('uv.lock') }}
+      - name: Install locked CI dependencies and verify code
+        run: |
+          uv sync --locked --group index
+          uv run --locked ruff check .
+          uv run --locked --group index pytest -q
+      - name: Require a pinned model revision
+        run: |
+          if [[ ! "$MODEL_REVISION" =~ ^[a-f0-9]{40}$ ]]; then
+            echo "Set MODEL_REVISION to the commit SHA reported by scripts.prepare_model."
+            exit 1
+          fi
+      - name: Prepare the same encoder used by the API
+        run: uv run --locked --group index python -m scripts.prepare_model --revision "$MODEL_REVISION" --output backend/models/embedding
+      - name: Scrape and build a validated snapshot
+        run: |
+          uv run --locked --group index python -m backend.scraper --output backend/data/jobs.csv
+          BUILD_ID="index-$(date -u +%Y%m%dT%H%M%SZ)-${GITHUB_RUN_ID}"
+          echo "BUILD_ID=$BUILD_ID" >> "$GITHUB_ENV"
+          mkdir -p work
+          uv run --locked python -m backend.indexer --csv backend/data/jobs.csv --model-dir backend/models/embedding --output work/snapshot --archive work/snapshot.zip --build-id "$BUILD_ID"
+          uv run --locked python -m scripts.check_publication --manifest work/snapshot/manifest.json --minimum-jobs "$MINIMUM_INDEX_JOBS"
+      - name: Upload immutable release, then update the public pointer
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$BUILD_ID" work/snapshot.zip --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "$BUILD_ID" --notes "Validated RecruitBD index snapshot."
+          URL="https://github.com/${GITHUB_REPOSITORY}/releases/download/${BUILD_ID}/snapshot.zip"
+          uv run --locked python -m scripts.publish_pointer --archive work/snapshot.zip --build-id "$BUILD_ID" --url "$URL" --output artifacts/latest.json
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add artifacts/latest.json
+          git commit -m "chore: publish RecruitBD snapshot $BUILD_ID"
+          git push
+# Validate a manual v2 publication before merging this branch into the default branch.

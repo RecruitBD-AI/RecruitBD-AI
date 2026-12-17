@@ -1,4 +1,3 @@
-import { useStepAnimation } from "@/components/hooks/step-animation";
 import { BackendStatus } from "@/components/ui/backend-status";
 import { StepBar } from "@/components/ui/step-bar";
 import { ThemeToggle } from "@/components/ui/theme-toggle";
@@ -6,141 +5,85 @@ import { ProfileView } from "@/components/views/ProfileView";
 import { ProgressView } from "@/components/views/ProgressView";
 import { ResultsView } from "@/components/views/ResultsView";
 import { UploadView } from "@/components/views/UploadView";
-import { matchJobs, parseCV } from "@/lib/api";
-import { DEMO_CV, DEMO_MATCHES } from "@/lib/demo";
-import { appReducer, INITIAL_STATE } from "@/lib/reducer";
+import { errorMessage } from "@/lib/api";
+import { useRecruitmentWorkflow } from "@/lib/queries";
+import { useRecruitmentStore } from "@/lib/store";
 import { VIEWS, type AppView } from "@/lib/types";
-import React, { useCallback, useEffect, useReducer } from "react";
-
-const PARSE_STEPS = 5;
-const MATCH_STEPS = 5;
-const STEP_DELAY_MS = 500;
+import React, { useEffect } from "react";
 
 export default function App() {
-  const [state, dispatch] = useReducer(appReducer, INITIAL_STATE);
-  const { animationStep, setAnimationStep, startAnimation, clearTimer, reset } =
-    useStepAnimation(STEP_DELAY_MS);
+  const view = useRecruitmentStore((state) => state.view);
+  const cv = useRecruitmentStore((state) => state.cvDraft);
+  const session = useRecruitmentStore((state) => state.session);
+  const revision = useRecruitmentStore((state) => state.revision);
+  const workflow = useRecruitmentWorkflow();
 
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: "smooth" });
-  }, [state.view]);
-
-  const handleDemo = () => {
-    dispatch({ type: "SET_DEMO" });
-  };
-
-  const handleParse = useCallback(async () => {
-    const isDemo = state.isDemo;
-    const file = state.file;
-
-    dispatch({ type: "START_PARSING" });
-    startAnimation(PARSE_STEPS);
-
-    try {
-      const cvData = isDemo
-        ? await new Promise<typeof DEMO_CV>((r) => setTimeout(() => r(DEMO_CV), 3000))
-        : await parseCV(file!);
-
-      clearTimer();
-      setAnimationStep(PARSE_STEPS);
-      dispatch({ type: "PARSING_SUCCESS", payload: cvData });
-    } catch (err) {
-      clearTimer();
-      dispatch({
-        type: "SET_UPLOAD_ERROR",
-        payload: `Parse failed: ${(err as Error).message}.`,
-      });
-    }
-  }, [state.isDemo, state.file, startAnimation, clearTimer, setAnimationStep]);
-
-  const handleMatch = useCallback(async () => {
-    const isDemo = state.isDemo;
-    const cvData = state.cvData!;
-    const topN = state.topN;
-
-    dispatch({ type: "START_MATCH" });
-    startAnimation(MATCH_STEPS);
-
-    try {
-      const matches = isDemo
-        ? await new Promise<typeof DEMO_MATCHES>((r) => setTimeout(() => r(DEMO_MATCHES), 3200))
-        : await matchJobs(cvData, topN);
-      clearTimer();
-      startAnimation(MATCH_STEPS);
-      dispatch({ type: "MATCH_SUCCESS", payload: matches });
-    } catch (err) {
-      clearTimer();
-      dispatch({
-        type: "MATCH_ERROR",
-        payload: `Match failed: ${(err as Error).message}.`,
-      });
-    }
-  }, [state.isDemo, state.cvData, state.topN, startAnimation, clearTimer]);
-
-  const handleBack = () => {
-    dispatch({ type: "GO_BACK" });
-  };
+  }, [view]);
 
   const handleRestart = () => {
-    reset();
-    dispatch({ type: "RESTART" });
+    useRecruitmentStore.getState().restart();
+    workflow.cancel();
   };
+  const handleBack = () => {
+    useRecruitmentStore.getState().goBack();
+    workflow.cancel();
+  };
+  const handleCancel = () => {
+    const state = useRecruitmentStore.getState();
+    state.goBack();
+    if (view === "match") state.setView("profile");
+    workflow.cancel();
+  };
+  const parseError =
+    workflow.parse.isError && workflow.parse.variables?.session === session
+      ? errorMessage(workflow.parse.error)
+      : null;
+  const matchError =
+    workflow.match.isError && workflow.match.variables?.session === session
+      ? errorMessage(workflow.match.error)
+      : null;
 
   return (
     <div className="flex min-h-screen flex-col">
-      {/* Nav */}
-      <NavBar view={state.view} onRestart={handleRestart} />
-
-      {/* Views */}
+      <NavBar view={view} onRestart={handleRestart} />
       <main className="mx-auto w-full max-w-245 flex-1 px-6 py-12">
-        {state.view === "upload" && (
-          <UploadView
-            file={state.file}
-            error={state.error}
-            isDemo={state.isDemo}
-            dispatch={dispatch}
-            onParse={handleParse}
-            onDemo={handleDemo}
-          />
+        {view === "upload" && <UploadView error={parseError} onParse={workflow.runParse} />}
+        {(view === "parse" || view === "match") && (
+          <ProgressView type={view} onCancel={handleCancel} />
         )}
-        {state.view === "parse" && <ProgressView type="parse" step={animationStep} />}
-        {state.view === "profile" && state.cvData && (
-          <ProfileView
-            cv={state.cvData}
-            topN={state.topN}
-            error={state.error}
-            dispatch={dispatch}
-            onMatch={handleMatch}
-            onBack={handleBack}
-          />
+        {view === "profile" && cv && (
+          <ProfileView cv={cv} error={matchError} onMatch={workflow.runMatch} onBack={handleBack} />
         )}
-        {state.view === "match" && <ProgressView type="match" step={animationStep} />}
-        {state.view === "results" && (
-          <ResultsView
-            cvData={state.cvData}
-            matches={state.matches}
-            minScore={state.minScore}
-            sortBy={state.sortBy}
-            dispatch={dispatch}
-            onBack={handleBack}
-            onRestart={handleRestart}
-          />
-        )}
+        {view === "results" &&
+          workflow.match.data &&
+          workflow.match.variables?.session === session &&
+          workflow.match.variables?.revision === revision && (
+            <ResultsView
+              response={workflow.match.data}
+              onBack={handleBack}
+              onRestart={handleRestart}
+            />
+          )}
       </main>
-
-      {state.view !== "parse" && state.view !== "match" && <Footer />}
+      {view !== "parse" && view !== "match" && <Footer />}
     </div>
   );
 }
-
 function NavBar({ view, onRestart }: { view: AppView; onRestart: () => void }) {
   return (
     <nav className="bg-background border-border sticky top-0 z-50 border-b backdrop-blur-md">
       <div className="mx-auto flex h-14 max-w-245 items-center justify-between gap-4 px-6">
         <div className="flex flex-wrap items-center gap-5">
-          <div className="cursor-pointer font-serif text-2xl" onClick={onRestart}>
+          <button
+            type="button"
+            aria-label="Start over"
+            className="cursor-pointer font-serif text-2xl"
+            onClick={onRestart}
+          >
             recruit<span className="text-primary font-serif">.</span>
-          </div>
+          </button>
         </div>
         {view !== "upload" ? <StepBar current={VIEWS.indexOf(view)} /> : <BackendStatus />}
         <ThemeToggle />

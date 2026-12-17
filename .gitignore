@@ -1,0 +1,19 @@
+# Local secrets and generated backend artifacts
+.env
+.env.*
+!.env.example
+.venv/
+**/__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+dist/
+work/
+backend/data/*.csv
+backend/data/*.tmp
+backend/models/
+backend/sample/
+backend/index/snapshots/
+backend/index/current.txt
+backend/index/current.txt.tmp
+*.egg-info/

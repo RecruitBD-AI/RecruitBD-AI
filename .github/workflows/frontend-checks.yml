@@ -1,0 +1,23 @@
+name: Frontend checks
+on:
+  pull_request:
+    paths: ["frontend/**", "docs/backend/openapi.json", ".github/workflows/frontend-checks.yml"]
+  push:
+    branches: [main, rewrite]
+    paths: ["frontend/**", "docs/backend/openapi.json"]
+permissions:
+  contents: read
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v6
+      - uses: oven-sh/setup-bun@v2
+      - run: bun install --frozen-lockfile
+      - run: bun run typecheck
+      - run: bun run lint
+      - run: bun run test
+      - run: bun run build

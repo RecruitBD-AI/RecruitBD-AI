@@ -1,7 +1,10 @@
 import { Badge } from "@/components/ui/badge";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
-import type { AppAction } from "@/lib/reducer";
+import { useRecruitmentStore } from "@/lib/store";
+import { useBackendHealth } from "@/lib/queries";
+import { validateFile } from "@/lib/validation";
 import { cn } from "@/lib/utils";
 import {
   ArrowRightIcon,
@@ -16,12 +19,8 @@ import {
 import { useRef, useState } from "react";
 
 interface UploadViewProps {
-  file: File | null;
   error: string | null;
-  isDemo: boolean;
-  dispatch: React.Dispatch<AppAction>;
   onParse: () => void;
-  onDemo: () => void;
 }
 
 const formatBytes = (bytes: number) => {
@@ -30,8 +29,16 @@ const formatBytes = (bytes: number) => {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 };
 
-export function UploadView({ file, error, isDemo, dispatch, onParse, onDemo }: UploadViewProps) {
+export function UploadView({ error: parseError, onParse }: UploadViewProps) {
+  const file = useRecruitmentStore((state) => state.file);
+  const isDemo = useRecruitmentStore((state) => state.isDemo);
+  const uploadError = useRecruitmentStore((state) => state.uploadError);
+  const setFile = useRecruitmentStore((state) => state.setFile);
+  const onDemo = useRecruitmentStore((state) => state.selectDemo);
+  const { data: health, isError: healthError } = useBackendHealth();
+  const error = uploadError || parseError;
   const canParse = !!(file || isDemo);
+  const parserUnavailable = !isDemo && !healthError && health?.parser_configured === false;
 
   return (
     <div className="animate-fade-in-up">
@@ -43,7 +50,7 @@ export function UploadView({ file, error, isDemo, dispatch, onParse, onDemo }: U
             New
           </Badge>
           <span className="text-muted-foreground text-[13px]">
-            Powered by Ollama + Sentence-BERT
+            Structured CV parsing + hybrid job matching
           </span>
         </div>
         <h1 className="mb-3.5 font-serif text-[clamp(36px,6vw,58px)] leading-[1.1]">
@@ -52,8 +59,8 @@ export function UploadView({ file, error, isDemo, dispatch, onParse, onDemo }: U
           <em className="text-primary">the right jobs.</em>
         </h1>
         <p className="text-muted-foreground max-w-120 text-[15px]">
-          Upload your CV and our engine parses your profile, then scores every available job against
-          your skills, experience, and education.
+          Upload your CV to build a structured profile, then rank eligible job listings against your
+          skills, experience, education and preferences.
         </p>
       </div>
 
@@ -62,35 +69,47 @@ export function UploadView({ file, error, isDemo, dispatch, onParse, onDemo }: U
         <Card className="gap-1 overflow-hidden py-2 lg:col-span-3">
           <CardHeader className="border-border border-b pt-4">
             <p className="mb-0.5 text-sm font-bold">Upload your CV</p>
-            <span className="text-muted-foreground text-xs">PDF or DOCX, max 10MB</span>
+            <span className="text-muted-foreground text-xs">
+              PDF, DOCX, or image (PNG/JPG/WebP), max 10 MiB · Scanned PDFs supported
+            </span>
           </CardHeader>
 
           <CardContent className="flex flex-1 flex-col px-6 py-4">
             {error && (
-              <div className="text-destructive bg-destructive/10 mb-3 flex items-center justify-center gap-2 rounded-md border p-3">
+              <Alert variant="destructive" className="mb-3">
                 <BadgeAlertIcon size={18} />
-                {error}
-              </div>
+                <AlertDescription>{error}</AlertDescription>
+              </Alert>
+            )}
+            {parserUnavailable && (
+              <Alert className="mb-3">
+                <AlertDescription>
+                  The CV parser is not configured yet. You can still explore the demo.
+                </AlertDescription>
+              </Alert>
             )}
 
             {/* Drop Zone */}
-            <DropZone file={file} canParse={canParse} dispatch={dispatch} />
+            <DropZone file={file} canParse={canParse} />
 
             {/* Selected File */}
-            {file && (
+            {(file || isDemo) && (
               <div className="bg-primary/5 border-primary/10 mb-4 flex items-center gap-3 rounded-md border p-3">
                 <div className="text-primary">
                   <FileTextIcon />
                 </div>
                 <div className="min-w-0 flex-1">
-                  <div className="truncate text-[13px] font-medium">{file.name}</div>
+                  <div className="truncate text-[13px] font-medium">
+                    {isDemo ? "Sample CV (demo)" : file?.name}
+                  </div>
                   <div className="text-muted-foreground font-mono text-[11px]">
-                    {isDemo ? "128 KB (demo)" : formatBytes(file.size)}
+                    {isDemo ? "Illustrative profile; no upload required" : formatBytes(file!.size)}
                   </div>
                 </div>
                 <button
                   className="text-muted-foreground cursor-pointer p-0.5"
-                  onClick={() => dispatch({ type: "SET_FILE", payload: null })}
+                  aria-label="Remove selected CV"
+                  onClick={() => setFile(null)}
                 >
                   <XIcon size={18} />
                 </button>
@@ -99,7 +118,11 @@ export function UploadView({ file, error, isDemo, dispatch, onParse, onDemo }: U
 
             {/* Buttons */}
             <div className="flex gap-2">
-              <Button className="flex-1" disabled={!canParse} onClick={onParse}>
+              <Button
+                className="flex-1"
+                disabled={!canParse || parserUnavailable}
+                onClick={onParse}
+              >
                 <ArrowRightIcon /> Analyze CV
               </Button>
               <Button variant="outline" disabled={canParse} onClick={onDemo}>
@@ -120,23 +143,21 @@ export function UploadView({ file, error, isDemo, dispatch, onParse, onDemo }: U
 interface DropZoneProps {
   file: File | null;
   canParse: boolean;
-  dispatch: React.Dispatch<AppAction>;
 }
 
-function DropZone({ file, canParse, dispatch }: DropZoneProps) {
+function DropZone({ file, canParse }: DropZoneProps) {
   const [dragging, setDragging] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
+  const setFile = useRecruitmentStore((state) => state.setFile);
+  const setUploadError = useRecruitmentStore((state) => state.setUploadError);
 
   const handleFile = (file: File) => {
-    const ext = file.name.split(".").pop()?.toLowerCase();
-    if (!["pdf", "docx"].includes(ext ?? "")) {
-      dispatch({
-        type: "SET_UPLOAD_ERROR",
-        payload: "Only PDF and DOCX files are supported.",
-      });
+    const error = validateFile(file);
+    if (error) {
+      setUploadError(error);
       return;
     }
-    dispatch({ type: "SET_FILE", payload: file });
+    setFile(file);
   };
 
   const onDrop = (e: React.DragEvent) => {
@@ -148,13 +169,24 @@ function DropZone({ file, canParse, dispatch }: DropZoneProps) {
 
   return (
     <div
+      role="button"
+      tabIndex={0}
+      aria-label="Choose a PDF or DOCX CV"
+      onKeyDown={(event) => {
+        if (event.key === "Enter" || event.key === " ") {
+          event.preventDefault();
+          inputRef.current?.click();
+        }
+      }}
       onDragOver={(e) => {
         e.preventDefault();
         setDragging(true);
       }}
       onDragLeave={() => setDragging(false)}
       onDrop={onDrop}
-      onClick={() => inputRef.current?.click()}
+      onClick={(event) => {
+        if (event.target !== inputRef.current) inputRef.current?.click();
+      }}
       className={cn(
         "hover:border-primary hover:bg-primary/5 relative mb-3 flex flex-1 flex-col items-center justify-center gap-1 rounded-md border-2 border-dashed py-8 transition-all duration-200",
         dragging ? "border-primary bg-primary/5" : "border-border bg-muted cursor-pointer",
@@ -164,9 +196,14 @@ function DropZone({ file, canParse, dispatch }: DropZoneProps) {
       <input
         ref={inputRef}
         type="file"
-        accept=".pdf,.docx"
+        aria-label="CV file"
+        accept=".pdf,.docx,.png,.jpg,.jpeg,.webp"
         className="hidden"
-        onChange={(e) => e.target.files?.[0] && handleFile(e.target.files[0])}
+        onChange={(e) => {
+          const selected = e.target.files?.[0];
+          if (selected) handleFile(selected);
+          e.target.value = "";
+        }}
       />
       <div className="text-primary mx-auto mb-2 flex items-center justify-center rounded-md bg-transparent">
         {canParse ? <CheckLineIcon /> : <UploadIcon />}
@@ -187,15 +224,15 @@ type ProcessStep = {
 const PROCESS_STEPS: ProcessStep[] = [
   {
     title: "Parse",
-    desc: "Extracts skills, experience, education and employment history using Ollama/gemma3.",
+    desc: "Extracts skills, experience, education and employment history into a structured profile.",
   },
   {
     title: "Embed",
-    desc: "Encodes your CV summary with Sentence-BERT and computes cosine similarity across all jobs.",
+    desc: "Retrieves relevant listings using semantic embeddings and keyword search.",
   },
   {
     title: "Score",
-    desc: "Weighted scoring across 6 dimensions: skill match, education, experience, semantics, title & seniority.",
+    desc: "Scores skills, education, experience, semantic similarity, keyword overlap and location fit.",
   },
   {
     title: "Rank",

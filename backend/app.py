@@ -1,0 +1,229 @@
+import asyncio
+from contextlib import asynccontextmanager, suppress
+import json
+import logging
+from pathlib import Path
+import sys
+import tempfile
+
+from fastapi import FastAPI, File, HTTPException, Query, Request, UploadFile
+from fastapi.exceptions import RequestValidationError
+from fastapi.middleware.cors import CORSMiddleware
+from starlette.responses import JSONResponse
+
+from .config import Settings
+from .encoding import ONNXEncoder
+from .extraction import IMAGE_MIMES, SUPPORTED_EXTENSIONS
+from .limits import RequestLimits, problem, run_blocking
+from .matching import match
+from .providers import ProviderError, make_parser
+from .refresh import refresh_loop
+from .schemas import CV, MatchRequest, MatchResponse
+from .snapshots import IndexStore
+
+log = logging.getLogger(__name__)
+
+
+class NeedsVisionError(Exception):
+    def __init__(self, message: str):
+        super().__init__(message)
+        self.message = message
+
+
+async def extract_process(path: Path, extension: str, settings: Settings) -> str:
+    process = await asyncio.create_subprocess_exec(
+        sys.executable,
+        "-m",
+        "backend.extraction",
+        str(path),
+        extension,
+        "--max-pages",
+        str(settings.max_document_pages),
+        "--max-chars",
+        str(settings.max_text_chars),
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.DEVNULL,
+    )
+    try:
+        output, _ = await asyncio.wait_for(process.communicate(), settings.extraction_timeout_seconds)
+        if len(output) > settings.max_text_chars * 12 + 4096:
+            raise HTTPException(422, "Document extraction output exceeded its limit.")
+        try:
+            result = json.loads(output)
+        except (ValueError, UnicodeError):
+            raise HTTPException(422, "Document extraction failed.")
+        if result.get("needs_vision"):
+            raise NeedsVisionError(result.get("error", "Scanned document requires vision parsing."))
+        if process.returncode != 0 or "text" not in result:
+            raise HTTPException(422, result.get("error", "Document extraction failed."))
+        return result["text"]
+    except TimeoutError:
+        raise HTTPException(422, "Document extraction timed out. Upload a simpler CV.")
+    finally:
+        if process.returncode is None:
+            process.kill()
+            await process.wait()
+
+
+def create_app(
+    settings: Settings | None = None,
+    encoder_factory=ONNXEncoder,
+    parser_factory=make_parser,
+    extractor=extract_process,
+) -> FastAPI:
+    settings = settings or Settings()
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        app.state.encoder = None
+        app.state.index = None
+        app.state.parser = None
+        refresher = None
+        try:
+            app.state.parser = parser_factory(settings)
+        except Exception as exc:
+            log.error("Parsing provider initialization failed (%s)", type(exc).__name__)
+        try:
+            app.state.encoder = await run_blocking(encoder_factory, settings.model_dir, settings.embedding_threads)
+            app.state.index = IndexStore(settings.index_dir, app.state.encoder.spec)
+            try:
+                await run_blocking(app.state.index.initialize)
+            except Exception as exc:
+                log.warning("Local index unavailable (%s)", type(exc).__name__)
+            if settings.snapshot_pointer_url:
+                refresher = asyncio.create_task(refresh_loop(app.state.index, settings))
+        except Exception as exc:
+            log.error("Encoder initialization failed (%s)", type(exc).__name__)
+        yield
+        if refresher:
+            refresher.cancel()
+            with suppress(asyncio.CancelledError):
+                await refresher
+        if app.state.parser:
+            await app.state.parser.close()
+
+    app = FastAPI(title="RecruitBD API", version="2.0.0", lifespan=lifespan)
+    app.add_middleware(RequestLimits, settings=settings)
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=list(settings.cors_origins),
+        allow_credentials=False,
+        allow_methods=["GET", "POST"],
+        allow_headers=["Content-Type"],
+    )
+
+    @app.exception_handler(HTTPException)
+    async def expected_error(request, exc):
+        return problem(f"HTTP_{exc.status_code}", str(exc.detail), exc.status_code, exc.headers)
+
+    @app.exception_handler(RequestValidationError)
+    async def validation_error(request, exc):
+        return JSONResponse(
+            {
+                "error": {
+                    "code": "VALIDATION_ERROR",
+                    "message": "Check the submitted profile.",
+                    "fields": [
+                        {"path": ".".join(map(str, error["loc"])), "message": error["msg"]} for error in exc.errors()
+                    ],
+                }
+            },
+            status_code=422,
+        )
+
+    @app.exception_handler(ProviderError)
+    async def provider_error(request, exc):
+        return problem(exc.code, exc.message, exc.status)
+
+    @app.exception_handler(Exception)
+    async def unexpected_error(request, exc):
+        log.error("Unhandled API failure (%s)", type(exc).__name__)
+        return problem("INTERNAL_ERROR", "The request could not be completed.", 500)
+
+    @app.post("/parse-cv", response_model=CV)
+    async def parse_cv(request: Request, file: UploadFile = File(...)):
+        path = None
+        try:
+            if request.app.state.parser is None:
+                raise HTTPException(503, "The CV parsing provider is not configured.")
+            extension = (file.filename or "").rsplit(".", 1)[-1].lower()
+            if extension not in SUPPORTED_EXTENSIONS:
+                raise HTTPException(400, "Only PDF, DOCX, PNG, JPG, and WebP files are supported.")
+            count = 0
+            with tempfile.NamedTemporaryFile(suffix="." + extension, delete=False) as target:
+                path = Path(target.name)
+                while chunk := await file.read(64 * 1024):
+                    count += len(chunk)
+                    if count > settings.max_upload_bytes:
+                        raise HTTPException(413, "The CV exceeds the 10 MB upload limit.")
+                    target.write(chunk)
+            if count == 0:
+                raise HTTPException(422, "The uploaded file is empty.")
+            try:
+                text = await extractor(path, extension, settings)
+            except NeedsVisionError as exc:
+                parser = request.app.state.parser
+                if not getattr(parser, "supports_vision", False):
+                    raise HTTPException(
+                        422,
+                        "No readable text was found. Scanned PDFs and image CVs require a vision-capable provider (Gemini) or OCR.",
+                    ) from exc
+                mime_type = "application/pdf" if extension == "pdf" else IMAGE_MIMES[extension]
+                raw_bytes = await run_blocking(path.read_bytes)
+                return await parser.parse_document(raw_bytes, mime_type)
+            return await request.app.state.parser.parse(text)
+        finally:
+            await file.close()
+            if path:
+                path.unlink(missing_ok=True)
+
+    @app.post("/match-jobs", response_model=MatchResponse)
+    async def match_jobs(request: Request, body: MatchRequest, top: int = Query(10, ge=1, le=100)):
+        index, encoder = request.app.state.index, request.app.state.encoder
+        if not index or not index.health(settings.max_index_age_hours)["available"]:
+            raise HTTPException(503, "The job index is unavailable.")
+
+        def calculate():
+            with index.read() as snapshot:
+                return match(body, snapshot, encoder, top)
+
+        try:
+            result = await run_blocking(calculate)
+        except ValueError:
+            raise HTTPException(422, "The profile could not be matched. Check its contents.")
+        if not index.health(settings.max_index_age_hours)["fresh"]:
+            result.warnings.append("The index is older than the freshness target; expired listings are still excluded.")
+        return result
+
+    def health(app: FastAPI):
+        index = (
+            app.state.index.health(settings.max_index_age_hours)
+            if app.state.index
+            else {
+                "available": False,
+                "fresh": False,
+                "jobs_indexed": 0,
+                "version": None,
+            }
+        )
+        ready = bool(app.state.encoder and app.state.parser and index["available"] and index["fresh"])
+        return {
+            "status": "ok" if ready else "degraded",
+            "ready": ready,
+            "model_loaded": app.state.encoder is not None,
+            "jobs_indexed": index["jobs_indexed"],
+            "snapshot": index,
+            "parser_configured": app.state.parser is not None,
+            "provider_reachable": "not_checked",
+        }
+
+    @app.get("/health")
+    async def liveness(request: Request):
+        return health(request.app)
+
+    @app.get("/readyz")
+    async def readiness(request: Request):
+        result = health(request.app)
+        return JSONResponse(result, status_code=200 if result["ready"] else 503)
+
+    return app

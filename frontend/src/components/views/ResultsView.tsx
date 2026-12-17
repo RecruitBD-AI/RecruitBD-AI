@@ -1,8 +1,17 @@
 import { TakaSignIcon } from "@/components/icons/taka";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
+import {
+  Empty,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+} from "@/components/ui/empty";
 import {
   Select,
   SelectContent,
@@ -13,8 +22,9 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Separator } from "@/components/ui/separator";
-import type { AppAction } from "@/lib/reducer";
-import type { AppState, CVData, JobMatch } from "@/lib/types";
+import type { JobMatch, MatchResponse, SortBy } from "@/lib/types";
+import { useRecruitmentStore } from "@/lib/store";
+import { formatDeadline, sortMatches } from "@/lib/results";
 import { cn } from "@/lib/utils";
 import {
   ArrowLeftIcon,
@@ -34,24 +44,17 @@ import type React from "react";
 import { useState } from "react";
 
 interface ResultsViewProps {
-  cvData: CVData | null;
-  matches: JobMatch[];
-  minScore: number;
-  sortBy: AppState["sortBy"];
-  dispatch: React.Dispatch<AppAction>;
+  response: MatchResponse;
   onBack: () => void;
   onRestart: () => void;
 }
 
-export function ResultsView({
-  cvData,
-  matches,
-  minScore,
-  sortBy,
-  dispatch,
-  onBack,
-  onRestart,
-}: ResultsViewProps) {
+export function ResultsView({ response, onBack, onRestart }: ResultsViewProps) {
+  const cvData = useRecruitmentStore((state) => state.cvDraft);
+  const minScore = useRecruitmentStore((state) => state.minScore);
+  const sortBy = useRecruitmentStore((state) => state.sortBy);
+  const isDemo = useRecruitmentStore((state) => state.isDemo);
+  const matches = response.matches;
   const name = cvData?.name || "Candidate";
 
   const sorted = sortMatches(matches, sortBy);
@@ -60,7 +63,8 @@ export function ResultsView({
   const avgScore = sorted.length
     ? Math.round(sorted.reduce((a, b) => a + b.final_score, 0) / sorted.length)
     : 0;
-  const topScore = sorted.length ? Math.round(sorted[0].final_score) : 0;
+  const bestScore = matches.reduce((best, job) => Math.max(best, job.final_score), 0);
+  const topScore = Math.round(bestScore);
 
   return (
     <div className="animate-fade-in-up">
@@ -68,30 +72,82 @@ export function ResultsView({
       <Header name={name} onBack={onBack} onRestart={onRestart} />
 
       {/* Stat Cards */}
-      <StatCards matches={matches} topScore={topScore} avgScore={avgScore} filtered={filtered} />
+      {isDemo && (
+        <Badge variant="secondary" className="mb-4">
+          Demo · illustrative listings
+        </Badge>
+      )}
+      <StatCards
+        totalIndexed={response.total_indexed}
+        topScore={topScore}
+        avgScore={avgScore}
+        filtered={filtered}
+      />
+      <div className="text-muted-foreground mb-5 flex flex-col gap-2 text-sm">
+        <p>
+          {response.total_eligible.toLocaleString()} eligible listings ·{" "}
+          {response.candidates_ranked.toLocaleString()} candidates ranked. Counts are before the
+          confirmed-gap filter.
+        </p>
+        <p>
+          Snapshot: {response.snapshot_version} · Scoring: {response.score_version}
+        </p>
+        <p>
+          Scores indicate relative fit, not a probability of getting hired. Unknown requirements
+          remain explicit.
+        </p>
+      </div>
+      {response.warnings.length > 0 && (
+        <Alert className="mb-5">
+          <AlertTitle>Matching notes</AlertTitle>
+          <AlertDescription>
+            <ul className="list-disc pl-4">
+              {response.warnings.map((warning, index) => (
+                <li key={index}>{warning}</li>
+              ))}
+            </ul>
+          </AlertDescription>
+        </Alert>
+      )}
 
       {/* Controls */}
-      <Controls
-        minScore={minScore}
-        dispatch={dispatch}
-        sortBy={sortBy}
-        filtered={filtered}
-        matches={matches}
-      />
+      <Controls minScore={minScore} sortBy={sortBy} filtered={filtered} matches={matches} />
 
       {/* Job Cards */}
       {filtered.length === 0 ? (
-        <Card className="flex flex-col items-center gap-2 p-12">
-          <FrownIcon size={48} className="text-chart-4" />
-          <div className="mt-4 text-[16px] font-medium">No results above {minScore}%</div>
-          <div className="text-muted-foreground text-sm">
-            Lower the minimum score to see more matches.
-          </div>
-        </Card>
+        <Empty>
+          <EmptyHeader>
+            <EmptyMedia variant="icon">
+              <FrownIcon />
+            </EmptyMedia>
+            <EmptyTitle>
+              {matches.length === 0 ? "No matching listings" : `No results above ${minScore}%`}
+            </EmptyTitle>
+            <EmptyDescription>
+              {matches.length === 0
+                ? "Try broader preferences or update your profile, then run matching again."
+                : "Lower the minimum score to see more matches."}
+            </EmptyDescription>
+          </EmptyHeader>
+          <Button
+            variant="outline"
+            onClick={
+              matches.length === 0 ? onBack : () => useRecruitmentStore.getState().setMinScore(0)
+            }
+          >
+            {matches.length === 0 ? "Change preferences" : "Reset score filter"}
+          </Button>
+        </Empty>
       ) : (
         <div key={sortBy} className="flex flex-col gap-3.5">
           {filtered.map((job, idx) => (
-            <JobCard key={job.job_id ?? idx} job={job} rank={idx + 1} />
+            <JobCard
+              key={job.job_id ?? idx}
+              job={job}
+              rank={idx + 1}
+              isTop={job.final_score === bestScore}
+              isDemo={isDemo}
+            />
           ))}
         </div>
       )}
@@ -127,20 +183,20 @@ function Header({
 }
 
 function StatCards({
-  matches,
+  totalIndexed,
   topScore,
   avgScore,
   filtered,
 }: {
-  matches: JobMatch[];
+  totalIndexed: number;
   topScore: number;
   avgScore: number;
   filtered: JobMatch[];
 }) {
   const statItems = [
     {
-      label: "Jobs scanned",
-      value: matches.length.toLocaleString(),
+      label: "Jobs indexed",
+      value: totalIndexed.toLocaleString(),
       accent: false,
       icon: ListIcon,
     },
@@ -173,60 +229,48 @@ const sortItems = [
   { label: "Education", value: "edu" },
 ];
 
-function sortMatches(matches: JobMatch[], sortBy: AppState["sortBy"]): JobMatch[] {
-  const copy = [...matches];
-  if (sortBy === "score") copy.sort((a, b) => b.final_score - a.final_score);
-  else if (sortBy === "skill")
-    copy.sort((a, b) => (b.breakdown?.skill_match ?? 0) - (a.breakdown?.skill_match ?? 0));
-  else if (sortBy === "exp")
-    copy.sort(
-      (a, b) => (b.breakdown?.experience_match ?? 0) - (a.breakdown?.experience_match ?? 0),
-    );
-  else if (sortBy === "edu")
-    copy.sort((a, b) => (b.breakdown?.education_match ?? 0) - (a.breakdown?.education_match ?? 0));
-  return copy;
-}
-
 function Controls({
   minScore,
-  dispatch,
   sortBy,
   filtered,
   matches,
 }: {
   minScore: number;
-  dispatch: React.Dispatch<AppAction>;
   sortBy: string;
   filtered: JobMatch[];
   matches: JobMatch[];
 }) {
   const handleMinScoreChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const value = parseInt(e.target.value);
+    const value = Number(e.target.value);
     if (!isNaN(value) && value >= 0 && value <= 100) {
-      dispatch({ type: "SET_MIN_SCORE", payload: value });
+      useRecruitmentStore.getState().setMinScore(value);
     }
   };
 
   const handleSortByChange = (value: string | null) => {
     if (!value) return;
-    dispatch({ type: "SET_SORT_BY", payload: value as AppState["sortBy"] });
+    useRecruitmentStore.getState().setSortBy(value as SortBy);
   };
 
   return (
     <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
-      <div className="flex gap-2">
-        <div>
-          <div className="text-muted-foreground mb-1.5 text-[11px] tracking-wider uppercase">
-            Min Score
-          </div>
-          <Input type="number" value={minScore} onChange={handleMinScoreChange} className="w-22" />
-        </div>
-        <div>
-          <div className="text-muted-foreground mb-1.5 text-[11px] tracking-wider uppercase">
-            Sort By
-          </div>
+      <FieldGroup className="flex-row gap-2">
+        <Field className="w-auto">
+          <FieldLabel htmlFor="min-score">Min Score</FieldLabel>
+          <Input
+            id="min-score"
+            type="number"
+            min={0}
+            max={100}
+            value={minScore}
+            onChange={handleMinScoreChange}
+            className="w-22"
+          />
+        </Field>
+        <Field className="w-auto">
+          <FieldLabel htmlFor="sort-by">Sort By</FieldLabel>
           <Select items={sortItems} value={sortBy} onValueChange={handleSortByChange}>
-            <SelectTrigger>
+            <SelectTrigger id="sort-by">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -240,8 +284,8 @@ function Controls({
               </SelectGroup>
             </SelectContent>
           </Select>
-        </div>
-      </div>
+        </Field>
+      </FieldGroup>
       <div className="text-muted-foreground mb-1.5 self-end text-[11px] tracking-widest uppercase">
         {filtered.length} / {matches.length} results
       </div>
@@ -249,7 +293,17 @@ function Controls({
   );
 }
 
-function JobCard({ job, rank }: { job: JobMatch; rank: number }) {
+function JobCard({
+  job,
+  rank,
+  isTop,
+  isDemo,
+}: {
+  job: JobMatch;
+  rank: number;
+  isTop: boolean;
+  isDemo: boolean;
+}) {
   const [expanded, setExpanded] = useState(false);
 
   const score = Math.round(job.final_score);
@@ -264,16 +318,15 @@ function JobCard({ job, rank }: { job: JobMatch; rank: number }) {
         "hover:border-primary/20 hover:shadow-primary border border-transparent p-0 transition-all duration-200 hover:shadow-[0_0_4px]",
         expanded ? "border-primary/20 shadow-primary shadow-[0_0_4px] transition-all" : "",
       )}
-      onClick={handleCardClick}
     >
       <CardContent className="p-0">
         {/* Header Row */}
         <div className="flex gap-4 px-6 py-5">
           <div className="text-muted-foreground font-mono text-sm font-semibold">#{rank}</div>
-          <div className="min-w-40 flex-1">
-            <div className="mb-1 pr-20 text-[16px] leading-snug font-medium">
+          <div className="min-w-0 flex-1">
+            <div className="mb-1 text-[16px] leading-snug font-medium">
               {job.job_title || "Untitled role"}
-              {rank === 1 && (
+              {isTop && (
                 <Badge variant="outline" className="bg-primary/15 text-primary ml-2">
                   <SparklesIcon />
                   Top Match
@@ -299,7 +352,7 @@ function JobCard({ job, rank }: { job: JobMatch; rank: number }) {
               {job.deadline && (
                 <Badge variant="outline" className="bg-chart-4/15 text-chart-4">
                   <CalendarIcon />
-                  {job.deadline}
+                  {formatDeadline(job.deadline)}
                 </Badge>
               )}
             </div>
@@ -314,28 +367,41 @@ function JobCard({ job, rank }: { job: JobMatch; rank: number }) {
               {score}
               <span className="text-muted-foreground text-sm">%</span>
             </div>
-            <div
-              className={cn(
-                "text-muted-foreground transition-transform duration-300",
-                expanded && "rotate-180",
-              )}
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              onClick={handleCardClick}
+              aria-label={`${job.job_title}, ${score}% relative fit. ${expanded ? "Collapse" : "Expand"} details`}
+              aria-expanded={expanded}
+              aria-controls={`details-${job.job_id}`}
+              className={cn("transition-transform duration-300", expanded && "rotate-180")}
             >
-              <ChevronDownIcon size="18" />
-            </div>
+              <ChevronDownIcon />
+            </Button>
           </div>
         </div>
 
-        <JobDetails job={job} expanded={expanded} />
+        <JobDetails job={job} expanded={expanded} isDemo={isDemo} />
       </CardContent>
     </Card>
   );
 }
 
-function JobDetails({ job, expanded }: { job: JobMatch; expanded: boolean }) {
+function JobDetails({
+  job,
+  expanded,
+  isDemo,
+}: {
+  job: JobMatch;
+  expanded: boolean;
+  isDemo: boolean;
+}) {
   const breakdown = job.breakdown;
 
   return (
     <div
+      id={`details-${job.job_id}`}
+      hidden={!expanded}
       className={cn(
         "overflow-hidden transition-all duration-300 ease-out",
         expanded ? "max-h-max translate-y-2 opacity-100" : "max-h-0 translate-y-0 opacity-0",
@@ -351,26 +417,60 @@ function JobDetails({ job, expanded }: { job: JobMatch; expanded: boolean }) {
           <BreakdownBar label="Experience" value={breakdown.experience_match} />
           <BreakdownBar label="Education" value={breakdown.education_match} />
           <BreakdownBar label="Semantic" value={breakdown.semantic_match} />
-          <BreakdownBar label="Title Fit" value={breakdown.title_match} />
-          <BreakdownBar label="Skill Source" value={breakdown.skill_source} />
+          <BreakdownBar label="Keyword" value={breakdown.keyword_match} />
+          {breakdown.title_match !== undefined && (
+            <BreakdownBar label="Role Title" value={breakdown.title_match} />
+          )}
+          <BreakdownBar label="Location" value={breakdown.location_match} />
         </div>
 
-        {breakdown.seniority_penalty !== undefined && (
-          <div className="text-muted-foreground mb-3 text-[11px]">
-            Seniority penalty: ×{breakdown.seniority_penalty}
-          </div>
-        )}
+        <p className="text-muted-foreground mb-4 text-xs">
+          Unknown or inapplicable components are excluded from the overall score.
+        </p>
+        <div className="mb-4 flex flex-col gap-3">
+          <SkillEvidence label="Matched skills" skills={job.matched_skills} />
+          <SkillEvidence label="Skills without CV evidence" skills={job.missing_skills} />
+          {job.requirement_gaps.length > 0 && (
+            <Alert>
+              <AlertTitle>Confirmed requirement gaps</AlertTitle>
+              <AlertDescription>
+                <ul className="list-disc pl-4">
+                  {job.requirement_gaps.map((gap, index) => (
+                    <li key={index}>{gap}</li>
+                  ))}
+                </ul>
+              </AlertDescription>
+            </Alert>
+          )}
+          {job.uncertainties.length > 0 && (
+            <Alert>
+              <AlertTitle>Uncertainties</AlertTitle>
+              <AlertDescription>
+                <ul className="list-disc pl-4">
+                  {job.uncertainties.map((uncertainty, index) => (
+                    <li key={index}>{uncertainty}</li>
+                  ))}
+                </ul>
+              </AlertDescription>
+            </Alert>
+          )}
+        </div>
 
         <Separator className="mb-3.5" />
 
         <div className="mb-1 flex items-center gap-2">
-          {job.job_id && (
+          {job.job_id && !isDemo && (
             <Button
               variant="outline"
               size="sm"
-              onClick={() =>
-                window.open(`https://jobs.bdjobs.com/jobdetails?id=${job.job_id}`, "_blank")
-              }
+              onClick={(event) => {
+                event.stopPropagation();
+                window.open(
+                  `https://jobs.bdjobs.com/jobdetails?id=${encodeURIComponent(job.job_id)}`,
+                  "_blank",
+                  "noopener,noreferrer",
+                );
+              }}
             >
               View on BDJobs
               <ExternalLinkIcon />
@@ -386,25 +486,49 @@ function JobDetails({ job, expanded }: { job: JobMatch; expanded: boolean }) {
   );
 }
 
-function BreakdownBar({ label, value }: { label: string; value: number }) {
+function SkillEvidence({ label, skills }: { label: string; skills: string[] }) {
+  return (
+    <div>
+      <p className="text-muted-foreground mb-2 text-xs">{label}</p>
+      <div className="flex flex-wrap gap-1.5">
+        {skills.length ? (
+          skills.map((skill) => (
+            <Badge key={skill} variant="secondary">
+              {skill}
+            </Badge>
+          ))
+        ) : (
+          <span className="text-muted-foreground text-xs">None recorded</span>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function BreakdownBar({ label, value }: { label: string; value: number | null | undefined }) {
+  const known = value != null && Number.isFinite(value);
   return (
     <div>
       {/* Label Row */}
       <div className="mb-1 flex items-baseline justify-between">
         <span className="text-muted-foreground text-[11px] tracking-wider uppercase">{label}</span>
-        <span className="text-xs font-medium">{Math.round(value)}%</span>
+        <span className="text-xs font-medium">
+          {known ? `${Math.round(value)}%` : "Unknown / N/A"}
+        </span>
       </div>
 
       {/* Bar */}
-      <div className="bg-border h-1 overflow-hidden rounded">
-        <div
-          className={cn(
-            "bg-primary h-full rounded transition-all duration-500 ease-out",
-            value >= 70 ? "bg-primary" : value >= 50 ? "bg-chart-4/80" : "bg-destructive",
-          )}
-          style={{ width: `${value}%` }}
-        />
-      </div>
+      {known && (
+        <div className="bg-border h-1 overflow-hidden rounded">
+          <div
+            className={cn(
+              "bg-primary h-full rounded transition-all duration-500 ease-out",
+              value >= 70 ? "bg-primary" : value >= 50 ? "bg-chart-4/80" : "bg-destructive",
+            )}
+            style={{ width: `${value}%` }}
+          />
+        </div>
+      )}
     </div>
   );
 }

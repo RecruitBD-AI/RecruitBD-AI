@@ -1,4 +1,4 @@
-// Define TypeScript interfaces for the CV data structure
+// Wire types mirror backend/schemas.py and the v2 FastAPI responses.
 export interface CVData {
   name: string;
   email: string;
@@ -17,8 +17,8 @@ export interface ExperienceEntry {
   type: "job" | "internship" | "freelance" | "project";
   title: string;
   company: string;
-  startDate: string;
-  endDate: string;
+  start_date: string;
+  end_date: string;
   description: string;
   tech: string[];
 }
@@ -29,7 +29,18 @@ export interface EducationEntry {
   year: string;
 }
 
-// Define TypeScript interfaces for the job matching results
+export interface Preferences {
+  locations: string[];
+  workplace: "any" | "remote" | "office" | "hybrid";
+  minimum_salary: number | null;
+  exclude_confirmed_requirement_gaps: boolean;
+}
+
+export interface MatchRequest {
+  cv: CVData;
+  preferences: Preferences;
+}
+
 export interface JobMatch {
   job_id: string;
   job_title: string;
@@ -38,38 +49,39 @@ export interface JobMatch {
   salary_range: string;
   deadline: string;
   final_score: number;
-  breakdown: ScoreBreakdown;
+  breakdown: Record<string, number | null>;
+  matched_skills: string[];
+  missing_skills: string[];
+  uncertainties: string[];
+  requirement_gaps: string[];
 }
 
-export interface ScoreBreakdown {
-  skill_match: number;
-  education_match: number;
-  experience_match: number;
-  semantic_match: number;
-  title_match: number;
-  skill_source: number;
-  seniority_penalty: number;
+export interface MatchResponse {
+  matches: JobMatch[];
+  total_indexed: number;
+  total_eligible: number;
+  candidates_ranked: number;
+  snapshot_version: string;
+  score_version: "rules-v1" | "rules-v2" | "ltr-v2";
+  warnings: string[];
 }
 
 export interface Health {
-  status: "ok" | "error";
+  status: "ok" | "degraded";
+  ready: boolean;
   model_loaded: boolean;
   jobs_indexed: number;
-  ready: boolean;
+  parser_configured: boolean;
+  provider_reachable: "not_checked";
+  snapshot: {
+    available: boolean;
+    fresh: boolean;
+    jobs_indexed: number;
+    version: string | null;
+    age_hours?: number;
+  };
 }
 
-// Define typescript interface for the application state
-export interface AppState {
-  view: AppView;
-  file: File | null;
-  cvData: CVData | null;
-  matches: JobMatch[];
-  error: string | null;
-  topN: number;
-  minScore: number;
-  sortBy: "score" | "skill" | "exp" | "edu";
-  isDemo: boolean;
-}
-
+export type SortBy = "score" | "skill" | "exp" | "edu";
 export const VIEWS = ["upload", "parse", "profile", "match", "results"] as const;
 export type AppView = (typeof VIEWS)[number];

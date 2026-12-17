@@ -1,26 +1,16 @@
 import { Badge } from "@/components/ui/badge";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
-import { Separator } from "@/components/ui/separator";
-import type { AppAction } from "@/lib/reducer";
+import { MatchSettings } from "@/components/views/MatchSettings";
+import { ProfileEditor } from "@/components/views/ProfileEditor";
 import type { CVData } from "@/lib/types";
 import { cn } from "@/lib/utils";
-import {
-  ArrowLeftIcon,
-  ArrowRightIcon,
-  BadgeAlertIcon,
-  BriefcaseIcon,
-  DotIcon,
-  MinusIcon,
-} from "lucide-react";
-import type React from "react";
+import { ArrowLeftIcon, BadgeAlertIcon, DotIcon, MinusIcon } from "lucide-react";
 
 interface ProfileViewProps {
   cv: CVData;
-  topN: number;
   error: string | null;
-  dispatch: React.Dispatch<AppAction>;
   onMatch: () => void;
   onBack: () => void;
 }
@@ -59,17 +49,13 @@ const CORE_SKILLS = new Set([
   "linux",
 ]);
 
-export function ProfileView({ cv, topN, error, dispatch, onMatch, onBack }: ProfileViewProps) {
+export function ProfileView({ cv, error, onMatch, onBack }: ProfileViewProps) {
   const initials = (cv.name || "CV")
     .split(" ")
     .map((s) => s[0])
     .join("")
     .toUpperCase()
     .slice(0, 2);
-
-  const handleTopNChange = (topN: number) => {
-    dispatch({ type: "SET_TOP_N", payload: topN });
-  };
 
   return (
     <div className="animate-fade-in-up">
@@ -96,18 +82,17 @@ export function ProfileView({ cv, topN, error, dispatch, onMatch, onBack }: Prof
           <Button variant="outline" size="sm" onClick={onBack}>
             <ArrowLeftIcon /> Back
           </Button>
-          <Button size="sm" onClick={onMatch}>
-            <BriefcaseIcon /> Find jobs
-          </Button>
         </div>
       </div>
 
       {error && (
-        <div className="text-destructive bg-destructive/10 mb-6 flex items-center justify-center gap-2 rounded-md border p-3 text-[15px]">
+        <Alert variant="destructive" className="mb-6">
           <BadgeAlertIcon size={18} />
-          {error}
-        </div>
+          <AlertDescription>{error}</AlertDescription>
+        </Alert>
       )}
+
+      <ProfileEditor cv={cv} />
 
       {cv.summary !== "" && (
         <Card className="mb-4 gap-2 p-5">
@@ -170,12 +155,12 @@ export function ProfileView({ cv, topN, error, dispatch, onMatch, onBack }: Prof
                     <>
                       {e.company !== "" ? e.company : "N/A"}
 
-                      {e.startDate && (
+                      {e.start_date && (
                         <>
                           <DotIcon size={16} />
-                          {e.startDate}
+                          {e.start_date}
 
-                          {e.endDate && <span>&nbsp;– {e.endDate}</span>}
+                          {e.end_date && <span>&nbsp;– {e.end_date}</span>}
                         </>
                       )}
                     </>
@@ -211,53 +196,8 @@ export function ProfileView({ cv, topN, error, dispatch, onMatch, onBack }: Prof
         </Card>
 
         {/* Match Settings */}
-        <MatchSettings topN={topN} onTopNChange={handleTopNChange} onMatch={onMatch} />
+        <MatchSettings onMatch={onMatch} />
       </div>
     </div>
-  );
-}
-
-function MatchSettings({
-  topN,
-  onTopNChange,
-  onMatch,
-}: {
-  topN: number;
-  onTopNChange: (topN: number) => void;
-  onMatch: () => void;
-}) {
-  const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const value = parseInt(e.target.value);
-    if (!isNaN(value) && value > 0) {
-      onTopNChange(value);
-    }
-  };
-
-  return (
-    <Card className="p-5">
-      <div className="text-muted-foreground flex flex-row text-[11px] font-medium tracking-widest uppercase">
-        Match Settings
-      </div>
-      <div className="flex h-full flex-col">
-        <div className="mb-2 text-sm">Top results to return</div>
-        <Input
-          type="number"
-          value={topN}
-          onChange={handleChange}
-          onKeyDown={(e) => e.key === "Enter" && onMatch()}
-          className="mb-2 max-w-25"
-        />
-        <div className="text-muted-foreground text-xs leading-relaxed">
-          Scores jobs across skill match, education fit, experience level, semantic similarity,
-          title alignment, and seniority penalty.
-        </div>
-        <div className="mt-auto">
-          <Separator className="my-4" />
-          <Button onClick={onMatch} className="w-full">
-            <BriefcaseIcon /> Run matching <ArrowRightIcon />
-          </Button>
-        </div>
-      </div>
-    </Card>
   );
 }

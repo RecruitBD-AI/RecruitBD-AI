@@ -1,54 +1,32 @@
 # RecruitBD-AI
 
-RecruitBD-AI is an AI-powered CV parsing and job matching platform. The application uses a FastApi backend with local Ollama integration for extracting structured data from CVs (PDF/DOCX) and matching them against a pre-indexed job database using SentenceTransformers. The frontend is built with React, Vite, Tailwind CSS, and shadcn/ui for a seamless user experience.
+RecruitBD-AI parses CVs and ranks active Bangladesh job listings. The Python backend uses hosted structured parsing, bounded document extraction and local quantized ONNX retrieval. The React frontend uses Zustand and React Query to integrate with the v2 API.
 
-## Prerequisites
+## Backend setup
 
-Before you begin, ensure you have the following installed on your machine:
+The rewrite uses FastAPI, Pydantic Settings, hosted Gemini CV parsing, a quantized ONNX matcher and immutable job snapshots built in nightly CI. Ollama is optional on a separate server. Production targets one worker on 2 vCPU / 1 GiB RAM.
 
-- **Python 3.13+**
-- **Node.js 20+**
-- **pnpm** (for frontend package management)
-- **uv** (for Python package management)
-- **Ollama** (Running locally)
+Run from the repository root with Python 3.13 and uv 0.12.22:
 
-## Backend Setup
+```bash
+uv sync --locked --group index
+uv run --locked --group index pytest -q
+uv run --locked ruff check .
+```
 
-The backend handles CV parsing and job matching. It is powered by FastAPI and requires the `gemma3` model to be pulled in your local Ollama instance.
+Copy `.env.example` to the root `.env`, configure the parsing provider, prepare the pinned model and build/activate a compatible snapshot. Then run:
 
-1. **Start Ollama and Pull the Model**
-   Ensure Ollama is running in the background, then pull the required model:
+```bash
+uv run --locked recruitbd-ai --host 127.0.0.1 --port 8000
+```
 
-   ```bash
-   ollama pull gemma3
-   ```
+See [the backend implementation guide](docs/backend/IMPLEMENTATION.md) for the exact model/index commands, API contract, nightly publication, Docker setup and migration checks. No model downloads or index builds occur at API startup. Build a compatible snapshot using the guide before serving matches.
 
-2. **Navigate to the Backend Directory**
-
-   ```bash
-   cd backend
-   ```
-
-3. **Install Dependencies**
-   The project uses `uv` for lightning-fast dependency management.
-
-   ```bash
-   uv sync
-   ```
-
-4. **Run the Backend Server**
-   Start the FastAPI development server. It will automatically download the required `all-MiniLM-L6-v2` SentenceTransformer model on the first run.
-
-   ```bash
-   # Make sure you are in the backend directory
-   uv run uvicorn api.app:app --reload --port 8080
-   ```
-
-   _The backend will now be accessible at `http://localhost:8080`._
+The frontend supports the v2 profile/preferences request and matching response envelope, including warnings and nullable score components. Backend parsing can be tested through `/docs`; `/health` reports liveness and `/readyz` reports readiness.
 
 ## Frontend Setup
 
-The frontend is a modern React application.
+The frontend uses React, TypeScript, Zustand, React Query and shadcn/ui. See [its implementation and validation guide](frontend/README.md).
 
 1. **Navigate to the Frontend Directory**
 
@@ -59,36 +37,28 @@ The frontend is a modern React application.
 2. **Install Dependencies**
 
    ```bash
-   pnpm install
+   bun install --frozen-lockfile
    ```
 
 3. **Configure Environment Variables**
    Ensure the frontend knows how to communicate with the backend. Check the `.env` file in the `frontend/` directory (or create one):
 
    ```env
-   VITE_API_URL="http://localhost:8080"
+   VITE_API_URL="http://localhost:8000"
    ```
 
-   _(Note: The backend defaults to 8080, so ensure this matches)._
+   _(Note: The backend defaults to 8000, so ensure this matches)._
 
 4. **Run the Frontend Server**
 
    ```bash
-   pnpm dev
+   bun run dev
    ```
 
    _The frontend will typically run at `http://localhost:5173`._
 
-## Usage
+## Backend API
 
-1. Open your browser and navigate to the frontend URL (e.g., `http://localhost:5173`).
-2. Upload a PDF or DOCX file of a CV.
-3. The backend will parse the CV using the local `gemma3` model and immediately suggest top job matches from its indexed database.
+Upload PDF/DOCX CVs to `POST /parse-cv`, review the returned profile, then submit `{cv, preferences}` to `POST /match-jobs?top=10`. The response is an envelope containing matches, corpus/candidate counts, snapshot identity and warnings. Scores indicate relative fit; unknown requirements remain explicit.
 
-## Architecture
-
-- **CV Parsing**: PDF/DOCX text extraction using `pdfplumber` and `python-docx`, processed by Ollama (`gemma3`).
-- **Job Matching**: Semantic similarity search powered by `sentence-transformers` (`all-MiniLM-L6-v2`) and `numpy` indexing.
-- **API Engine**: FastAPI + Uvicorn.
-- **Frontend**: Vite + React + Tailwind CSS + shadcn/ui.
-
+The backend implementation lives directly in `backend/*.py`; maintenance commands live in `scripts/`. Root `pyproject.toml` and `uv.lock` define its dependencies. The nightly v2 workflow publishes validated snapshots, and the runtime validates/downloads them hourly.

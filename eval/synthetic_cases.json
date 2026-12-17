@@ -1,0 +1,5 @@
+[
+  {"name": "english_backend", "cv": {"summary": "Backend developer building APIs", "skills": ["Python", "Django", "PostgreSQL", "Docker"], "location": "Dhaka"}},
+  {"name": "bangla_teaching", "cv": {"summary": "বাংলা ও ইংরেজি পড়ানোর অভিজ্ঞতা", "skills": ["শিক্ষাদান", "কম্পিউটার"], "location": "ঢাকা"}},
+  {"name": "fresh_graduate", "cv": {"skills": ["JavaScript", "React"], "experience": [{"type": "project", "title": "Portfolio website", "tech": ["React"]}], "education": [{"degree": "BSc Computer Science"}]}}
+]
