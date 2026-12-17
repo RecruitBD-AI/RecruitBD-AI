@@ -11,15 +11,17 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from starlette.responses import JSONResponse
 
+from .advisor import make_advisor
 from .config import Settings
 from .encoding import ONNXEncoder
 from .extraction import IMAGE_MIMES, SUPPORTED_EXTENSIONS
 from .limits import RequestLimits, problem, run_blocking
-from .matching import match
+from .matching import match, rank_job
+from .normalization import bd_today
 from .providers import ProviderError, make_parser
 from .refresh import refresh_loop
 from .reranker import ONNXReranker
-from .schemas import CV, MatchRequest, MatchResponse
+from .schemas import CV, AdviceRequest, Job, MatchAdvice, MatchRequest, MatchResponse
 from .snapshots import IndexStore
 
 log = logging.getLogger(__name__)
@@ -71,6 +73,7 @@ def create_app(
     encoder_factory=ONNXEncoder,
     parser_factory=make_parser,
     extractor=extract_process,
+    advisor_factory=make_advisor,
 ) -> FastAPI:
     settings = settings or Settings()
 
@@ -80,11 +83,16 @@ def create_app(
         app.state.reranker = None
         app.state.index = None
         app.state.parser = None
+        app.state.advisor = None
         refresher = None
         try:
             app.state.parser = parser_factory(settings)
         except Exception as exc:
             log.error("Parsing provider initialization failed (%s)", type(exc).__name__)
+        try:
+            app.state.advisor = advisor_factory(settings)
+        except Exception as exc:
+            log.warning("Advisor provider initialization failed (%s)", type(exc).__name__)
         try:
             app.state.encoder = await run_blocking(encoder_factory, settings.model_dir, settings.embedding_threads)
             if (settings.model_dir / "ranker.onnx").is_file():
@@ -110,6 +118,8 @@ def create_app(
                 await refresher
         if app.state.parser:
             await app.state.parser.close()
+        if app.state.advisor:
+            await app.state.advisor.close()
 
     app = FastAPI(title="RecruitBD API", version="2.0.0", lifespan=lifespan)
     app.add_middleware(RequestLimits, settings=settings)
@@ -204,6 +214,43 @@ def create_app(
             result.warnings.append("The index is older than the freshness target; expired listings are still excluded.")
         return result
 
+    @app.get("/jobs/{job_id}", response_model=Job)
+    async def get_job_detail(request: Request, job_id: str):
+        index = request.app.state.index
+        if not index or not index.health(settings.max_index_age_hours)["available"]:
+            raise HTTPException(503, "The job index is unavailable.")
+
+        def lookup():
+            with index.read() as snapshot:
+                return next((job for job in snapshot.jobs if job.job_id == job_id), None)
+
+        found = await run_blocking(lookup)
+        if found is None:
+            raise HTTPException(404, "Job listing was not found in the active snapshot.")
+        return found
+
+    @app.post("/advise-match", response_model=MatchAdvice)
+    async def advise_match(request: Request, body: AdviceRequest):
+        advisor = request.app.state.advisor
+        if advisor is None:
+            raise HTTPException(503, "The AI career advisor is not configured.")
+        index = request.app.state.index
+        if not index or not index.health(settings.max_index_age_hours)["available"]:
+            raise HTTPException(503, "The job index is unavailable.")
+
+        def prepare():
+            with index.read() as snapshot:
+                found = next((job for job in snapshot.jobs if job.job_id == body.job_id), None)
+                if found is None:
+                    return None, None, None
+                summary = rank_job(body.cv, found, 0.5, 0.5, bd_today())
+                return found, summary, snapshot.manifest.build_id
+
+        found, summary, version = await run_blocking(prepare)
+        if found is None:
+            raise HTTPException(404, "Job listing was not found in the active snapshot.")
+        return await advisor.advise(body.cv, found, summary, language=body.language, snapshot_version=version)
+
     def health(app: FastAPI):
         index = (
             app.state.index.health(settings.max_index_age_hours)
@@ -224,6 +271,7 @@ def create_app(
             "jobs_indexed": index["jobs_indexed"],
             "snapshot": index,
             "parser_configured": app.state.parser is not None,
+            "advisor_configured": app.state.advisor is not None,
             "provider_reachable": "not_checked",
         }
 

@@ -95,6 +95,83 @@
         }
       }
     },
+    "/jobs/{job_id}": {
+      "get": {
+        "summary": "Get Job Detail",
+        "operationId": "get_job_detail_jobs__job_id__get",
+        "parameters": [
+          {
+            "name": "job_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Job Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Job"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/advise-match": {
+      "post": {
+        "summary": "Advise Match",
+        "operationId": "advise_match_advise_match_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdviceRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MatchAdvice"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/health": {
       "get": {
         "summary": "Liveness",
@@ -130,6 +207,34 @@
   },
   "components": {
     "schemas": {
+      "AdviceRequest": {
+        "properties": {
+          "cv": {
+            "$ref": "#/components/schemas/CV"
+          },
+          "job_id": {
+            "type": "string",
+            "maxLength": 200,
+            "title": "Job Id"
+          },
+          "language": {
+            "type": "string",
+            "enum": [
+              "en",
+              "bn"
+            ],
+            "title": "Language",
+            "default": "en"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "cv",
+          "job_id"
+        ],
+        "title": "AdviceRequest"
+      },
       "Body_parse_cv_parse_cv_post": {
         "properties": {
           "file": {
@@ -333,6 +438,167 @@
         "type": "object",
         "title": "HTTPValidationError"
       },
+      "Job": {
+        "properties": {
+          "job_id": {
+            "type": "string",
+            "maxLength": 200,
+            "title": "Job Id"
+          },
+          "job_title": {
+            "type": "string",
+            "maxLength": 200,
+            "title": "Job Title"
+          },
+          "company": {
+            "type": "string",
+            "maxLength": 200,
+            "title": "Company",
+            "default": ""
+          },
+          "location": {
+            "type": "string",
+            "maxLength": 200,
+            "title": "Location",
+            "default": ""
+          },
+          "salary_range": {
+            "type": "string",
+            "maxLength": 200,
+            "title": "Salary Range",
+            "default": ""
+          },
+          "salary_min": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Salary Min"
+          },
+          "salary_max": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Salary Max"
+          },
+          "deadline": {
+            "type": "string",
+            "format": "date",
+            "title": "Deadline"
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 2000,
+            "title": "Description",
+            "default": ""
+          },
+          "skills": {
+            "items": {
+              "type": "string",
+              "maxLength": 200
+            },
+            "type": "array",
+            "maxItems": 100,
+            "title": "Skills"
+          },
+          "required_years": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 60.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Required Years"
+          },
+          "degree_level": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 6.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Degree Level"
+          },
+          "degree_fields": {
+            "items": {
+              "type": "string",
+              "maxLength": 200
+            },
+            "type": "array",
+            "maxItems": 20,
+            "title": "Degree Fields"
+          },
+          "education_requirements": {
+            "type": "string",
+            "maxLength": 2000,
+            "title": "Education Requirements",
+            "default": ""
+          },
+          "workplace": {
+            "type": "string",
+            "enum": [
+              "remote",
+              "office",
+              "hybrid",
+              "unknown"
+            ],
+            "title": "Workplace",
+            "default": "unknown"
+          },
+          "nature": {
+            "type": "string",
+            "maxLength": 200,
+            "title": "Nature",
+            "default": ""
+          },
+          "sector": {
+            "type": "string",
+            "maxLength": 200,
+            "title": "Sector",
+            "default": ""
+          },
+          "seniority": {
+            "type": "string",
+            "enum": [
+              "intern",
+              "junior",
+              "mid",
+              "senior",
+              "lead",
+              "unknown"
+            ],
+            "title": "Seniority",
+            "default": "unknown"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "job_id",
+          "job_title",
+          "deadline"
+        ],
+        "title": "Job"
+      },
       "Match": {
         "properties": {
           "job_id": {
@@ -424,6 +690,69 @@
           "requirement_gaps"
         ],
         "title": "Match"
+      },
+      "MatchAdvice": {
+        "properties": {
+          "job_id": {
+            "type": "string",
+            "maxLength": 200,
+            "title": "Job Id"
+          },
+          "language": {
+            "type": "string",
+            "enum": [
+              "en",
+              "bn"
+            ],
+            "title": "Language"
+          },
+          "fit_summary": {
+            "type": "string",
+            "maxLength": 2000,
+            "title": "Fit Summary"
+          },
+          "strengths": {
+            "items": {
+              "type": "string",
+              "maxLength": 200
+            },
+            "type": "array",
+            "maxItems": 8,
+            "title": "Strengths"
+          },
+          "cv_improvements": {
+            "items": {
+              "type": "string",
+              "maxLength": 2000
+            },
+            "type": "array",
+            "maxItems": 6,
+            "title": "Cv Improvements"
+          },
+          "skill_roadmap": {
+            "items": {
+              "type": "string",
+              "maxLength": 2000
+            },
+            "type": "array",
+            "maxItems": 6,
+            "title": "Skill Roadmap"
+          },
+          "disclaimer": {
+            "type": "string",
+            "maxLength": 200,
+            "title": "Disclaimer",
+            "default": "Advice is generated from your profile and the listing; never add unverified skills to your CV."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "job_id",
+          "language",
+          "fit_summary"
+        ],
+        "title": "MatchAdvice"
       },
       "MatchRequest": {
         "properties": {

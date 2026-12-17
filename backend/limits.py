@@ -64,7 +64,11 @@ class RequestLimits:
 
     def __init__(self, app, settings):
         self.app, self.settings = app, settings
-        self.slots = {"/parse-cv": asyncio.Semaphore(1), "/match-jobs": asyncio.Semaphore(1)}
+        self.slots = {
+            "/parse-cv": asyncio.Semaphore(1),
+            "/match-jobs": asyncio.Semaphore(1),
+            "/advise-match": asyncio.Semaphore(2),
+        }
         self.clients = OrderedDict()
         self.trusted_networks = parse_trusted_networks(getattr(settings, "trusted_proxies", ()))
 

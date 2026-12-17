@@ -8,7 +8,7 @@ from backend.app import NeedsVisionError, create_app
 from backend.config import Settings
 from backend.limits import parse_trusted_networks, resolve_client_ip
 from backend.providers import ProviderError
-from backend.schemas import CV
+from backend.schemas import CV, MatchAdvice
 
 
 class Parser:
@@ -194,3 +194,49 @@ def test_trusted_proxy_client_ip_resolution():
         "headers": [(b"x-forwarded-for", b"203.0.113.9")],
     }
     assert resolve_client_ip(scope_untrusted, networks) == "198.51.100.7"
+
+
+def test_job_detail_and_career_advisor_endpoints(store, encoder):
+    class StubAdvisor:
+        def __init__(self):
+            self.calls = 0
+            self.closed = False
+
+        async def advise(self, cv, job, match_summary, *, language, snapshot_version):
+            self.calls += 1
+            return MatchAdvice(
+                job_id=job.job_id,
+                language=language,
+                fit_summary="Strong Python alignment.",
+                strengths=match_summary.matched_skills,
+                cv_improvements=["Highlight production API latency metrics."],
+                skill_roadmap=["Add Docker deployment practice."],
+            )
+
+        async def close(self):
+            self.closed = True
+
+    advisor = StubAdvisor()
+    app = create_app(
+        Settings(index_dir=store.root),
+        lambda *_: encoder,
+        lambda _: Parser(),
+        advisor_factory=lambda _: advisor,
+    )
+    with TestClient(app) as client:
+        assert client.get("/health").json()["advisor_configured"] is True
+        detail = client.get("/jobs/101")
+        assert detail.status_code == 200
+        assert detail.json()["job_title"] == "Python Developer"
+        assert client.get("/jobs/99999").status_code == 404
+
+        advice = client.post(
+            "/advise-match",
+            json={"cv": {"skills": ["Python"]}, "job_id": "101", "language": "bn"},
+        )
+        assert advice.status_code == 200
+        body = advice.json()
+        assert body["job_id"] == "101" and body["language"] == "bn"
+        assert body["strengths"] == ["python"]
+        assert client.post("/advise-match", json={"cv": {"skills": ["Python"]}, "job_id": "99999"}).status_code == 404
+    assert advisor.closed and advisor.calls == 1

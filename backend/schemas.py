@@ -130,3 +130,19 @@ class MatchResponse(Schema):
     snapshot_version: str
     score_version: Literal["rules-v1", "rules-v2", "ltr-v2"] = "rules-v2"
     warnings: list[str] = Field(default_factory=list)
+
+
+class AdviceRequest(Schema):
+    cv: CV
+    job_id: Short
+    language: Literal["en", "bn"] = "en"
+
+
+class MatchAdvice(Schema):
+    job_id: Short
+    language: Literal["en", "bn"]
+    fit_summary: Text
+    strengths: list[Short] = Field(default_factory=list, max_length=8)
+    cv_improvements: list[Text] = Field(default_factory=list, max_length=6)
+    skill_roadmap: list[Text] = Field(default_factory=list, max_length=6)
+    disclaimer: Short = "Advice is generated from your profile and the listing; never add unverified skills to your CV."
