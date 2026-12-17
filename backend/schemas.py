@@ -146,3 +146,47 @@ class MatchAdvice(Schema):
     cv_improvements: list[Text] = Field(default_factory=list, max_length=6)
     skill_roadmap: list[Text] = Field(default_factory=list, max_length=6)
     disclaimer: Short = "Advice is generated from your profile and the listing; never add unverified skills to your CV."
+
+
+SavedJobStatus = Literal["saved", "applied", "interviewing", "offer", "rejected"]
+
+
+class SavedProfilePayload(Schema):
+    cv: CV
+    preferences: Preferences = Field(default_factory=Preferences)
+
+
+class SavedProfileResponse(Schema):
+    cv: CV
+    preferences: Preferences
+    updated_at: datetime | None = None
+
+
+class SaveJobRequest(Schema):
+    job_id: Short
+    job_title: Short
+    company: Short = ""
+    location: Short = ""
+    salary_range: Short = ""
+    deadline: date | None = None
+    match_score: float | None = Field(default=None, ge=0, le=100)
+    status: SavedJobStatus = "saved"
+    notes: Text = ""
+
+
+class UpdateSavedJobRequest(Schema):
+    status: SavedJobStatus | None = None
+    notes: Text | None = None
+
+
+class SavedJobRecord(Schema):
+    job_id: Short
+    job_title: Short
+    company: Short = ""
+    location: Short = ""
+    salary_range: Short = ""
+    deadline: date | None = None
+    match_score: float | None = None
+    status: SavedJobStatus = "saved"
+    notes: Text = ""
+    updated_at: datetime | None = None

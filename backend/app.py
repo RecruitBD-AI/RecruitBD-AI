@@ -21,8 +21,21 @@ from .normalization import bd_today
 from .providers import ProviderError, make_parser
 from .refresh import refresh_loop
 from .reranker import ONNXReranker
-from .schemas import CV, AdviceRequest, Job, MatchAdvice, MatchRequest, MatchResponse
+from .schemas import (
+    CV,
+    AdviceRequest,
+    Job,
+    MatchAdvice,
+    MatchRequest,
+    MatchResponse,
+    SavedJobRecord,
+    SavedProfilePayload,
+    SavedProfileResponse,
+    SaveJobRequest,
+    UpdateSavedJobRequest,
+)
 from .snapshots import IndexStore
+from .workspace import make_workspace
 
 log = logging.getLogger(__name__)
 
@@ -74,6 +87,7 @@ def create_app(
     parser_factory=make_parser,
     extractor=extract_process,
     advisor_factory=make_advisor,
+    workspace_factory=make_workspace,
 ) -> FastAPI:
     settings = settings or Settings()
 
@@ -84,6 +98,7 @@ def create_app(
         app.state.index = None
         app.state.parser = None
         app.state.advisor = None
+        app.state.workspace = None
         refresher = None
         try:
             app.state.parser = parser_factory(settings)
@@ -93,6 +108,10 @@ def create_app(
             app.state.advisor = advisor_factory(settings)
         except Exception as exc:
             log.warning("Advisor provider initialization failed (%s)", type(exc).__name__)
+        try:
+            app.state.workspace = workspace_factory(settings)
+        except Exception as exc:
+            log.warning("Workspace initialization failed (%s)", type(exc).__name__)
         try:
             app.state.encoder = await run_blocking(encoder_factory, settings.model_dir, settings.embedding_threads)
             if (settings.model_dir / "ranker.onnx").is_file():
@@ -120,6 +139,8 @@ def create_app(
             await app.state.parser.close()
         if app.state.advisor:
             await app.state.advisor.close()
+        if app.state.workspace:
+            await app.state.workspace.close()
 
     app = FastAPI(title="RecruitBD API", version="2.0.0", lifespan=lifespan)
     app.add_middleware(RequestLimits, settings=settings)
@@ -127,8 +148,8 @@ def create_app(
         CORSMiddleware,
         allow_origins=list(settings.cors_origins),
         allow_credentials=False,
-        allow_methods=["GET", "POST"],
-        allow_headers=["Content-Type"],
+        allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
+        allow_headers=["Content-Type", "Authorization"],
     )
 
     @app.exception_handler(HTTPException)
@@ -251,6 +272,55 @@ def create_app(
             raise HTTPException(404, "Job listing was not found in the active snapshot.")
         return await advisor.advise(body.cv, found, summary, language=body.language, snapshot_version=version)
 
+    async def require_account(request: Request) -> tuple[object, str, str]:
+        workspace = request.app.state.workspace
+        if workspace is None:
+            raise HTTPException(503, "User accounts are not configured on this server.")
+        auth_header = request.headers.get("Authorization", "")
+        if not auth_header.startswith("Bearer ") or len(auth_header) <= 7:
+            raise HTTPException(401, "Missing Bearer authorization token.")
+        token = auth_header[7:].strip()
+        user_id = await workspace.verify_user(token)
+        return workspace, token, user_id
+
+    @app.get("/me/profile", response_model=SavedProfileResponse | None)
+    async def get_saved_profile(request: Request):
+        workspace, token, user_id = await require_account(request)
+        return await workspace.get_profile(token, user_id)
+
+    @app.put("/me/profile", response_model=SavedProfileResponse)
+    async def save_profile(request: Request, body: SavedProfilePayload):
+        workspace, token, user_id = await require_account(request)
+        return await workspace.upsert_profile(token, user_id, body)
+
+    @app.delete("/me/profile", status_code=204)
+    async def delete_saved_profile(request: Request):
+        workspace, token, user_id = await require_account(request)
+        await workspace.delete_profile(token, user_id)
+
+    @app.get("/me/saved-jobs", response_model=list[SavedJobRecord])
+    async def list_saved_jobs(request: Request):
+        workspace, token, user_id = await require_account(request)
+        return await workspace.list_saved_jobs(token, user_id)
+
+    @app.post("/me/saved-jobs", response_model=SavedJobRecord)
+    async def save_job(request: Request, body: SaveJobRequest):
+        workspace, token, user_id = await require_account(request)
+        return await workspace.upsert_saved_job(token, user_id, body)
+
+    @app.patch("/me/saved-jobs/{job_id}", response_model=SavedJobRecord)
+    async def update_saved_job(request: Request, job_id: str, body: UpdateSavedJobRequest):
+        workspace, token, user_id = await require_account(request)
+        updated = await workspace.update_saved_job(token, user_id, job_id, body)
+        if updated is None:
+            raise HTTPException(404, "Saved job was not found.")
+        return updated
+
+    @app.delete("/me/saved-jobs/{job_id}", status_code=204)
+    async def delete_saved_job(request: Request, job_id: str):
+        workspace, token, user_id = await require_account(request)
+        await workspace.delete_saved_job(token, user_id, job_id)
+
     def health(app: FastAPI):
         index = (
             app.state.index.health(settings.max_index_age_hours)
@@ -272,6 +342,7 @@ def create_app(
             "snapshot": index,
             "parser_configured": app.state.parser is not None,
             "advisor_configured": app.state.advisor is not None,
+            "accounts_enabled": app.state.workspace is not None,
             "provider_reachable": "not_checked",
         }
 

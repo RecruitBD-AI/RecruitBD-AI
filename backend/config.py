@@ -49,6 +49,12 @@ class Settings(BaseSettings):
     rate_per_minute: int = Field(default=20, ge=1, le=100)
     trusted_proxies: DelimitedStrings = Field(default=(), validation_alias="TRUSTED_PROXIES")
     embedding_threads: int = Field(default=2, ge=1, le=2)
+    supabase_url: str = Field(default="", validation_alias="SUPABASE_URL")
+    supabase_publishable_key: SecretStr = Field(
+        default=SecretStr(""),
+        repr=False,
+        validation_alias=AliasChoices("SUPABASE_PUBLISHABLE_KEY", "SUPABASE_ANON_KEY"),
+    )
 
     @field_validator("parser_provider", mode="before")
     @classmethod
