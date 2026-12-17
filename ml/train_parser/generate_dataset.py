@@ -122,98 +122,198 @@ def _make_line(text: str, role: str, spans: list[tuple[str, str]] | None = None)
     return {"text": text, "line_role": role, "entities": entities}
 
 
+SKILL_CATEGORIES = [
+    "Languages",
+    "Frontend",
+    "Backend",
+    "Databases and ORM",
+    "Tools and Testing",
+    "Frameworks",
+    "Cloud & DevOps",
+]
+PROJECT_SUBTITLES = [
+    "Full-Stack AI Chat Application",
+    "Ride-Pooling Web Application",
+    "Healthcare Web Application",
+    "E-Commerce Microservices Platform",
+    "Inventory & Accounting Portal",
+    "Real-Time Analytics Dashboard",
+    "Garments Costing & TNA Tracker",
+]
+PROJECT_BULLETS = [
+    "Built a web interface and REST API for user workflows, saved history, account settings, and role-based access control.",
+    "Implemented JWT authentication, refresh-token rotation, input validation, and encrypted provider credentials.",
+    "Prevented race conditions with atomic SQL transactions and added automated unit and integration tests.",
+    "Delivered production pipelines utilizing {skills} with automated CI checks and documentation.",
+]
+COURSEWORK_LIST = [
+    "Data Structures",
+    "Object Oriented Programming",
+    "Databases",
+    "Operating Systems",
+    "Networking",
+    "Artificial Intelligence",
+    "Machine Learning",
+    "Software Engineering",
+]
+
+
 def synthesize_cv_example(rng: random.Random, sector_map: dict[str, set[str]], idx: int) -> dict:
     lang = rng.choices(["en", "bn", "banglish"], weights=[0.55, 0.25, 0.20])[0]
     sector = rng.choice(list(SECTOR_ROLES.keys()))
     sector_skills = sorted(sector_map.get(sector, {"excel", "python"}))
-    picked_skills = rng.sample(sector_skills, k=min(len(sector_skills), rng.randint(4, 9)))
+    picked_skills = rng.sample(sector_skills, k=min(len(sector_skills), rng.randint(5, 12)))
 
     name = rng.choice(BN_NAMES if lang == "bn" else EN_NAMES)
     loc = rng.choice(BD_LOCATIONS_BN if lang == "bn" else BD_LOCATIONS_EN)
     email = f"candidate{idx}@example.com"
-    phone = f"+88017{rng.randint(10000000, 99999999)}"
-    headerless = rng.random() < 0.20
+    phone = (
+        f"+88017{rng.randint(10000000, 99999999)}"
+        if rng.random() < 0.7
+        else f"018{rng.randint(10, 99)}-{rng.randint(100000, 999999)}"
+    )
+    headerless = rng.random() < 0.18
+    modern_layout = lang != "bn" and rng.random() < 0.45
 
     lines: list[dict] = []
+    # Optional metadata header ("Last updated in Nov 2026") so model learns it is OTHER, never HEADER_NAME/EXP_HEADER.
+    if modern_layout and rng.random() < 0.5:
+        lines.append(_make_line(f"Last updated in {rng.choice(MONTHS)} {rng.randint(2024, 2026)}", "OTHER"))
+
     if lang == "bn" and rng.random() < 0.45:
         lines.append(_make_line(f"নাম: {name}", "HEADER_NAME", [(name, "NAME")]))
         lines.append(_make_line(f"অবস্থান: {loc} | {phone}", "CONTACT", [(loc, "LOCATION")]))
+    elif modern_layout:
+        handle = name.lower().replace(" ", "")
+        lines.append(_make_line(name, "HEADER_NAME", [(name, "NAME")]))
+        lines.append(
+            _make_line(
+                f"{loc} | {email} | {phone} | github.com/{handle} | linkedin.com/in/{handle}",
+                "CONTACT",
+                [(loc, "LOCATION")],
+            )
+        )
     else:
         lines.append(_make_line(name, "HEADER_NAME", [(name, "NAME")]))
         lines.append(_make_line(f"{loc} | {email} | {phone}", "CONTACT", [(loc, "LOCATION")]))
 
-    # Summary
+    # Summary (sometimes wrapped across 2 lines)
     role_title, company, degree = rng.choice(SECTOR_ROLES[sector])
     if not headerless:
         lines.append(_make_line("সারসংক্ষেপ" if lang == "bn" else "Summary", "SECTION_HEADER"))
     if lang == "bn":
         sum_text = f"{role_title} হিসেবে {loc} এলাকায় কাজ করার অভিজ্ঞতা রয়েছে।"
+        lines.append(_make_line(sum_text, "SUMMARY", [(role_title, "TITLE"), (loc, "LOCATION")]))
+    elif modern_layout:
+        line1 = f"Computer Science student and {role_title} building full-stack applications with {', '.join(picked_skills[:3])}."
+        line2 = f"Project experience includes REST APIs, relational databases, and automated testing based in {loc}."
+        lines.append(_make_line(line1, "SUMMARY", [(role_title, "TITLE")] + [(s, "SKILL") for s in picked_skills[:3]]))
+        lines.append(_make_line(line2, "SUMMARY", [(loc, "LOCATION")]))
     else:
         sum_text = f"Detail-oriented {role_title} based in {loc} experienced with {', '.join(picked_skills[:3])}."
-    lines.append(_make_line(sum_text, "SUMMARY", [(role_title, "TITLE"), (loc, "LOCATION")]))
+        lines.append(_make_line(sum_text, "SUMMARY", [(role_title, "TITLE"), (loc, "LOCATION")]))
 
-    # Skills
+    # Skills (either flat or RenderCV multi-category lines like 'Languages: ...', 'Frontend: ...')
     if not headerless:
         lines.append(_make_line("দক্ষতা" if lang == "bn" else "Technical Skills", "SECTION_HEADER"))
-    sep = rng.choice([", ", " | ", " • "])
-    skill_line = sep.join(picked_skills)
-    if rng.random() < 0.35:
-        prefix = "দক্ষতা: " if lang == "bn" else "Skills: "
-        skill_line = prefix + skill_line
-    lines.append(_make_line(skill_line, "SKILL_LINE", [(s, "SKILL") for s in picked_skills]))
+    if modern_layout:
+        chunks = [picked_skills[i : i + 3] for i in range(0, len(picked_skills), 3)]
+        cats = rng.sample(SKILL_CATEGORIES, k=min(len(SKILL_CATEGORIES), len(chunks)))
+        for cat, chunk in zip(cats, chunks, strict=False):
+            skill_line = f"{cat}: {', '.join(chunk)}"
+            lines.append(_make_line(skill_line, "SKILL_LINE", [(s, "SKILL") for s in chunk]))
+    else:
+        sep = rng.choice([", ", " | ", " • "])
+        skill_line = sep.join(picked_skills)
+        if rng.random() < 0.35:
+            prefix = "দক্ষতা: " if lang == "bn" else "Skills: "
+            skill_line = prefix + skill_line
+        lines.append(_make_line(skill_line, "SKILL_LINE", [(s, "SKILL") for s in picked_skills]))
 
-    # Experience (1-2 entries)
-    if not headerless:
-        lines.append(_make_line("কাজের অভিজ্ঞতা" if lang == "bn" else "Work Experience", "SECTION_HEADER"))
-    for job_i in range(rng.randint(1, 2)):
-        t_role, t_comp, _ = rng.choice(SECTOR_ROLES[sector])
-        start_yr = rng.randint(2018, 2023)
-        end_yr = min(2026, start_yr + rng.randint(1, 3))
-        if lang == "bn":
-            s_tok = str(start_yr).translate(BN_DIGITS)
-            e_tok = "বর্তমান" if job_i == 0 else str(end_yr).translate(BN_DIGITS)
-            hdr = f"{t_role}, {t_comp} ({s_tok} - {e_tok})"
-            body = f"{', '.join(picked_skills[:2])} ব্যবহার করে প্রকল্প ও দৈনন্দিন কার্যক্রম পরিচালনা।"
-        else:
-            s_tok = f"{rng.choice(MONTHS)} {start_yr}" if rng.random() < 0.6 else f"{start_yr}-0{rng.randint(1, 9)}"
-            e_tok = "Present" if job_i == 0 and rng.random() < 0.7 else f"{rng.choice(MONTHS)} {end_yr}"
-            fmt = rng.choice(["at", "pipe", "dash"])
-            if fmt == "at":
-                hdr = f"{t_role} at {t_comp} ({s_tok} - {e_tok})"
-            elif fmt == "pipe":
-                hdr = f"{t_role} | {t_comp} | {s_tok} – {e_tok}"
+    # Experience (0-2 entries; students/freshers often have 0 jobs and 2-3 projects)
+    has_jobs = not (modern_layout and rng.random() < 0.35)
+    if has_jobs:
+        if not headerless:
+            lines.append(_make_line("কাজের অভিজ্ঞতা" if lang == "bn" else "Work Experience", "SECTION_HEADER"))
+        for job_i in range(rng.randint(1, 2)):
+            t_role, t_comp, _ = rng.choice(SECTOR_ROLES[sector])
+            start_yr = rng.randint(2018, 2023)
+            end_yr = min(2026, start_yr + rng.randint(1, 3))
+            if lang == "bn":
+                s_tok = str(start_yr).translate(BN_DIGITS)
+                e_tok = "বর্তমান" if job_i == 0 else str(end_yr).translate(BN_DIGITS)
+                hdr = f"{t_role}, {t_comp} ({s_tok} - {e_tok})"
+                body = f"{', '.join(picked_skills[:2])} ব্যবহার করে প্রকল্প ও দৈনন্দিন কার্যক্রম পরিচালনা।"
             else:
-                hdr = f"{t_role} - {t_comp} ({s_tok} to {e_tok})"
-            body = f"Delivered production workflows utilizing {', '.join(picked_skills[:3])}."
-        lines.append(
-            _make_line(
-                hdr,
-                "EXP_HEADER",
-                [(t_role, "TITLE"), (t_comp, "COMPANY"), (s_tok, "DATE_START"), (e_tok, "DATE_END")],
+                s_tok = f"{rng.choice(MONTHS)} {start_yr}" if rng.random() < 0.6 else f"{start_yr}-0{rng.randint(1, 9)}"
+                e_tok = "Present" if job_i == 0 and rng.random() < 0.7 else f"{rng.choice(MONTHS)} {end_yr}"
+                fmt = rng.choice(["at", "pipe", "dash"])
+                if fmt == "at":
+                    hdr = f"{t_role} at {t_comp} ({s_tok} - {e_tok})"
+                elif fmt == "pipe":
+                    hdr = f"{t_role} | {t_comp} | {s_tok} – {e_tok}"
+                else:
+                    hdr = f"{t_role} - {t_comp} ({s_tok} to {e_tok})"
+                body = f"• Delivered production workflows utilizing {', '.join(picked_skills[:3])}."
+            lines.append(
+                _make_line(
+                    hdr,
+                    "EXP_HEADER",
+                    [(t_role, "TITLE"), (t_comp, "COMPANY"), (s_tok, "DATE_START"), (e_tok, "DATE_END")],
+                )
             )
-        )
-        lines.append(_make_line(body, "EXP_BODY", [(s, "SKILL") for s in picked_skills[:2]]))
+            lines.append(_make_line(body, "EXP_BODY", [(s, "SKILL") for s in picked_skills[:2]]))
 
-    # Optional project entry
-    if rng.random() < 0.5:
-        proj_title = f"{sector.replace('_', ' ').title()} Automation Platform"
+    # Projects (RenderCV multi-line style OR compact style)
+    if modern_layout or rng.random() < 0.5:
         if not headerless:
             lines.append(_make_line("Projects", "SECTION_HEADER"))
-        lines.append(
-            _make_line(f"{proj_title} ({', '.join(picked_skills[:2])})", "PROJECT_HEADER", [(proj_title, "TITLE")])
-        )
+        n_proj = rng.randint(2, 3) if modern_layout else 1
+        for p_idx in range(n_proj):
+            sub = rng.choice(PROJECT_SUBTITLES)
+            proj_title = (
+                f"Project{p_idx + 1} - {sub}"
+                if modern_layout
+                else f"{sector.replace('_', ' ').title()} Automation Platform"
+            )
+            p_skills = rng.sample(picked_skills, k=min(len(picked_skills), rng.randint(3, 6)))
+            if modern_layout:
+                lines.append(_make_line(proj_title, "PROJECT_HEADER", [(proj_title, "TITLE")]))
+                lines.append(_make_line(", ".join(p_skills), "SKILL_LINE", [(s, "SKILL") for s in p_skills]))
+                bullet = rng.choice(PROJECT_BULLETS).format(skills=", ".join(p_skills[:3]))
+                lines.append(_make_line(f"• {bullet}", "EXP_BODY"))
+                lines.append(_make_line(f"• Repository: project-{p_idx + 1}", "OTHER"))
+            else:
+                lines.append(
+                    _make_line(f"{proj_title} ({', '.join(p_skills[:2])})", "PROJECT_HEADER", [(proj_title, "TITLE")])
+                )
 
-    # Education
+    # Education (both single-line and 2-line RenderCV style with CGPA + coursework bullets)
     if not headerless:
         lines.append(_make_line("শিক্ষাগত যোগ্যতা" if lang == "bn" else "Education", "SECTION_HEADER"))
     inst = rng.choice(INSTITUTIONS_BN if lang == "bn" else INSTITUTIONS_EN)
     grad_yr = str(rng.randint(2015, 2025))
     grad_tok = grad_yr.translate(BN_DIGITS) if lang == "bn" and rng.random() < 0.5 else grad_yr
-    edu_line = f"{degree}, {inst}, {grad_tok}"
-    lines.append(_make_line(edu_line, "EDU_ENTRY", [(degree, "DEGREE"), (inst, "INSTITUTION"), (grad_tok, "YEAR")]))
+    if modern_layout:
+        start_ed = rng.randint(2019, 2023)
+        inst_line = f"{inst} – {loc} Jan {start_ed} – present"
+        lines.append(_make_line(inst_line, "EDU_ENTRY", [(inst, "INSTITUTION"), (str(start_ed), "YEAR")]))
+        lines.append(_make_line(degree, "EDU_ENTRY", [(degree, "DEGREE")]))
+        lines.append(_make_line(f"• CGPA: {rng.uniform(3.2, 3.98):.2f}", "OTHER"))
+        cw = ", ".join(rng.sample(COURSEWORK_LIST, k=4))
+        lines.append(_make_line(f"• Relevant coursework: {cw}", "OTHER"))
+    else:
+        edu_line = f"{degree}, {inst}, {grad_tok}"
+        lines.append(_make_line(edu_line, "EDU_ENTRY", [(degree, "DEGREE"), (inst, "INSTITUTION"), (grad_tok, "YEAR")]))
 
-    # Languages
-    if rng.random() < 0.6:
+    # Languages (both inline and RenderCV proficiency lines)
+    if modern_layout:
+        if not headerless:
+            lines.append(_make_line("Languages", "SECTION_HEADER"))
+        lines.append(_make_line("English: Fluent in speaking and writing", "LANG_LINE"))
+        lines.append(_make_line("Bengali: Native", "LANG_LINE"))
+        lines.append(_make_line(f"{name} – 1/1", "OTHER"))
+    elif rng.random() < 0.6:
         lines.append(_make_line("Languages: English, Bangla" if lang != "bn" else "ভাষা: বাংলা, ইংরেজি", "LANG_LINE"))
 
     return {"id": f"cv-{idx:05d}", "language": lang, "sector": sector, "lines": lines}

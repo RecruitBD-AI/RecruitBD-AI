@@ -206,6 +206,54 @@ def test_zero_api_key_end_to_end_parse_match_and_local_advisor(tmp_path, store, 
     assert isinstance(LocalParser(settings), LocalParser)
 
 
+def test_rendercv_layout_metadata_multi_category_skills_projects_and_two_line_education():
+    parser = RuleBasedCVParser()
+    text = (
+        "Last updated in Nov 2026\n"
+        "Candidate Example\n"
+        "Dhaka, Bangladesh | candidate@example.com | 01800-123456 | github.com/example\n"
+        "Summary\n"
+        "Full-stack software engineering student building web apps with TypeScript and Go.\n"
+        "Education\n"
+        "American International University - Bangladesh – Dhaka, Bangladesh Jan 2023 – present\n"
+        "BSc in Computer Science & Engineering\n"
+        "• CGPA: 3.86\n"
+        "• Relevant coursework: Data Structures, Databases, Machine Learning\n"
+        "Technical Skills\n"
+        "Languages: TypeScript, JavaScript, Go, Python, C#, SQL\n"
+        "Frontend: React, Next.js, Tailwind CSS\n"
+        "Backend: Node.js, NestJS, FastAPI, ASP.NET Core MVC\n"
+        "Databases and ORM: PostgreSQL, Prisma, Entity Framework Core\n"
+        "Projects\n"
+        "EchoGPT - Full-Stack AI Chat Application\n"
+        "TypeScript, Next.js, React, NestJS, PostgreSQL, Prisma\n"
+        "• Built a Next.js interface and NestJS REST API with JWT authentication.\n"
+        "• Repositories: Frontend | Backend\n"
+        "Hospital Portal - Healthcare Web Application\n"
+        "C#, ASP.NET Core MVC, Entity Framework Core, SQL Server\n"
+        "• Built patient booking and prescription workflows.\n"
+        "• Repository: HospitalPortal\n"
+        "Languages\n"
+        "English: Fluent in speaking and writing\n"
+        "Bengali: Native\n"
+        "Candidate Example – 1/1\n"
+    )
+    cv, conf = parser.parse_with_confidence(text)
+    assert conf >= 0.85
+    assert cv.name == "Candidate Example"
+    assert cv.location == "Dhaka, Bangladesh"
+    assert {"TypeScript", "Go", "Next.js", "NestJS", "Prisma", "ASP.NET Core MVC"}.issubset(set(cv.skills))
+    assert cv.languages == ["English", "Bengali"]
+    assert len(cv.experience) == 2
+    assert cv.experience[0].title == "EchoGPT - Full-Stack AI Chat Application"
+    assert "JWT authentication" in cv.experience[0].description
+    assert "Prisma" in cv.experience[0].tech
+    assert len(cv.education) == 1
+    assert cv.education[0].degree == "BSc in Computer Science & Engineering"
+    assert cv.education[0].institution == "American International University - Bangladesh"
+    assert "2023" in cv.education[0].year
+
+
 def test_parser_dataset_generator_produces_valid_splits(tmp_path):
     counts = generate_dataset(tmp_path / "ds", count=40, seed=11)
     assert sum(counts.values()) == 40
