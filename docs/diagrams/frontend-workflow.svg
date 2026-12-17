@@ -1,0 +1,128 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg width="960" height="600" viewBox="0 0 960 600" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="frontend-workflow-title frontend-workflow-desc" id="frontend-workflow-root">
+        <title id="frontend-workflow-title">Frontend Workflow State Machine</title>
+        <desc id="frontend-workflow-desc">State machine for the RecruitBD-AI React frontend showing upload, parse, revision-guarded profile editing, manual bypass, match ranking, results, and saved job tracking.</desc>
+        <defs>
+      <style>@import url('https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&amp;family=Geist:wght@400;500;600&amp;family=Geist+Mono:wght@400;500;600&amp;family=Noto+Serif:ital@0;1&amp;family=Noto+Sans+KR:wght@400;500;600&amp;family=Noto+Serif+KR:wght@400&amp;family=Noto+Sans+TC:wght@400;500;600&amp;family=Noto+Serif+TC:wght@400&amp;display=swap');
+      #frontend-workflow-root { --color-paper:  #f7f7f5;
+      --color-ink:    #1c1d24;
+      --color-muted:  #4a5060;
+      --color-accent: #0a6c50;
+      --color-link:   #25589e;
+      --font-sans:    'Outfit', system-ui, sans-serif;
+      --font-serif:   'DM Serif Display', Georgia, serif;
+      --font-mono:    'DM Mono', ui-monospace, monospace; }
+      #frontend-workflow-root { font-family: var(--font-sans); color: var(--color-ink); }
+      #frontend-workflow-root .diagram-container { width: 100%; overflow-x: auto; }
+      @media print {
+#frontend-workflow-root .diagram-container { overflow-x: visible; }
+}</style>
+          <marker id="frontend-workflow-arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#4a5060"/></marker>
+          <marker id="frontend-workflow-arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#0a6c50"/></marker>
+          <marker id="frontend-workflow-arrow-link" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#25589e"/></marker>
+        </defs>
+
+        <rect width="100%" height="100%" fill="#f7f7f5"/>
+
+        <!-- Transitions (drawn before state boxes) -->
+        <!-- Start -> upload -->
+        <line x1="62" y1="204" x2="96" y2="204" stroke="#4a5060" stroke-width="1.2" marker-end="url(#frontend-workflow-arrow)"/>
+
+        <!-- upload -> parse -->
+        <line x1="224" y1="204" x2="292" y2="204" stroke="#4a5060" stroke-width="1.2" marker-end="url(#frontend-workflow-arrow)"/>
+        <rect x="232" y="184" width="52" height="12" rx="2" fill="#f7f7f5"/>
+        <text x="258" y="193" fill="#575e70" font-size="8" font-family="'DM Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">ANALYZE</text>
+
+        <!-- parse -> profile -->
+        <line x1="420" y1="204" x2="488" y2="204" stroke="#4a5060" stroke-width="1.2" marker-end="url(#frontend-workflow-arrow)"/>
+        <rect x="428" y="184" width="52" height="12" rx="2" fill="#f7f7f5"/>
+        <text x="454" y="193" fill="#575e70" font-size="8" font-family="'DM Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">CV JSON</text>
+
+        <!-- profile -> match -->
+        <line x1="624" y1="204" x2="696" y2="204" stroke="#0a6c50" stroke-width="1.2" marker-end="url(#frontend-workflow-arrow-accent)"/>
+        <rect x="636" y="184" width="48" height="12" rx="2" fill="#f7f7f5"/>
+        <text x="660" y="193" fill="#0a6c50" font-size="8" font-family="'DM Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">MATCH</text>
+
+        <!-- match -> results (vertical straight down x=760) -->
+        <line x1="760" y1="240" x2="760" y2="364" stroke="#0a6c50" stroke-width="1.2" marker-end="url(#frontend-workflow-arrow-accent)"/>
+        <rect x="768" y="296" width="68" height="12" rx="2" fill="#f7f7f5"/>
+        <text x="802" y="305" fill="#0a6c50" font-size="8" font-family="'DM Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">200 RANKED</text>
+
+        <!-- results -> tracker (straight horizontal right-to-left y=404) -->
+        <line x1="684" y1="404" x2="584" y2="404" stroke="#25589e" stroke-width="1" stroke-dasharray="5,4" marker-end="url(#frontend-workflow-arrow-link)"/>
+        <rect x="600" y="384" width="68" height="12" rx="2" fill="#f7f7f5"/>
+        <text x="634" y="393" fill="#575e70" font-size="8" font-family="'DM Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">SAVE JOB</text>
+
+        <!-- results -> End ringed dot -->
+        <line x1="836" y1="404" x2="880" y2="404" stroke="#4a5060" stroke-width="1.2" marker-end="url(#frontend-workflow-arrow)"/>
+        <rect x="840" y="384" width="36" height="12" rx="2" fill="#f7f7f5"/>
+        <text x="858" y="393" fill="#575e70" font-size="8" font-family="'DM Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">APPLY</text>
+
+        <!-- Bypass: upload -> profile (top arc y=104) -->
+        <path d="M 162,168 V 112 Q 162,104 170,104 H 550 Q 558,104 558,112 V 164" fill="none" stroke="#4a5060" stroke-width="1" stroke-dasharray="5,4" marker-end="url(#frontend-workflow-arrow)"/>
+        <rect x="316" y="84" width="88" height="12" rx="2" fill="#f7f7f5"/>
+        <text x="360" y="93" fill="#575e70" font-size="8" font-family="'DM Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">MANUAL / DEMO</text>
+
+        <!-- Recovery: parse -> upload (bottom-left y=296) -->
+        <path d="M 358,240 V 288 Q 358,296 350,296 H 170 Q 162,296 162,288 V 244" fill="none" stroke="#4a5060" stroke-width="1" stroke-dasharray="5,4" marker-end="url(#frontend-workflow-arrow)"/>
+        <rect x="216" y="304" width="88" height="12" rx="2" fill="#f7f7f5"/>
+        <text x="260" y="313" fill="#575e70" font-size="8" font-family="'DM Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">CANCEL / ERR</text>
+
+        <!-- Revision invalidation: results -> profile (y=296 corridor) -->
+        <path d="M 712,368 V 304 Q 712,296 704,296 H 566 Q 558,296 558,288 V 244" fill="none" stroke="#4a5060" stroke-width="1" stroke-dasharray="5,4" marker-end="url(#frontend-workflow-arrow)"/>
+        <rect x="596" y="276" width="80" height="12" rx="2" fill="#f7f7f5"/>
+        <text x="636" y="285" fill="#575e70" font-size="8" font-family="'DM Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">EDIT [REV++]</text>
+
+        <!-- Start & End markers -->
+        <circle cx="56" cy="204" r="6" fill="#1c1d24"/>
+        <circle cx="892" cy="404" r="8" fill="none" stroke="#1c1d24" stroke-width="1.2"/>
+        <circle cx="892" cy="404" r="5" fill="#1c1d24"/>
+
+        <!-- State Nodes (rx=8) -->
+        <rect x="100" y="168" width="124" height="72" rx="8" fill="#f7f7f5"/>
+        <rect x="100" y="168" width="124" height="72" rx="8" fill="#4a5060" stroke="#575e70" stroke-width="1" fill-opacity="0.10"/>
+        <text x="162" y="200" fill="#1c1d24" font-size="12" font-weight="600" font-family="'Outfit', system-ui, sans-serif" text-anchor="middle">upload</text>
+        <text x="162" y="218" fill="#4a5060" font-size="9" font-family="'DM Mono', ui-monospace, monospace" text-anchor="middle">PDF/DOCX/Img</text>
+
+        <rect x="296" y="168" width="124" height="72" rx="8" fill="#f7f7f5"/>
+        <rect x="296" y="168" width="124" height="72" rx="8" fill="#ffffff" stroke="#1c1d24" stroke-width="1"/>
+        <text x="358" y="200" fill="#1c1d24" font-size="12" font-weight="600" font-family="'Outfit', system-ui, sans-serif" text-anchor="middle">parse</text>
+        <text x="358" y="218" fill="#4a5060" font-size="9" font-family="'DM Mono', ui-monospace, monospace" text-anchor="middle">abortable POST</text>
+
+        <rect x="492" y="168" width="132" height="72" rx="8" fill="#f7f7f5"/>
+        <rect x="492" y="168" width="132" height="72" rx="8" fill="#0a6c50" stroke="#0a6c50" stroke-width="1.2" fill-opacity="0.08"/>
+        <text x="558" y="200" fill="#1c1d24" font-size="12" font-weight="600" font-family="'Outfit', system-ui, sans-serif" text-anchor="middle">profile</text>
+        <text x="558" y="218" fill="#4a5060" font-size="9" font-family="'DM Mono', ui-monospace, monospace" text-anchor="middle">CRUD + prefs</text>
+
+        <rect x="700" y="168" width="120" height="72" rx="8" fill="#f7f7f5"/>
+        <rect x="700" y="168" width="120" height="72" rx="8" fill="#ffffff" stroke="#1c1d24" stroke-width="1"/>
+        <text x="760" y="200" fill="#1c1d24" font-size="12" font-weight="600" font-family="'Outfit', system-ui, sans-serif" text-anchor="middle">match</text>
+        <text x="760" y="218" fill="#4a5060" font-size="9" font-family="'DM Mono', ui-monospace, monospace" text-anchor="middle">session + rev</text>
+
+        <rect x="688" y="368" width="144" height="72" rx="8" fill="#f7f7f5"/>
+        <rect x="688" y="368" width="144" height="72" rx="8" fill="#0a6c50" stroke="#0a6c50" stroke-width="1.2" fill-opacity="0.08"/>
+        <text x="760" y="400" fill="#1c1d24" font-size="12" font-weight="600" font-family="'Outfit', system-ui, sans-serif" text-anchor="middle">results</text>
+        <text x="760" y="418" fill="#4a5060" font-size="9" font-family="'DM Mono', ui-monospace, monospace" text-anchor="middle">Advisor · Compare</text>
+
+        <rect x="416" y="368" width="164" height="72" rx="8" fill="#f7f7f5"/>
+        <rect x="416" y="368" width="164" height="72" rx="8" fill="#1c1d24" stroke="#1c1d24" stroke-width="1" stroke-dasharray="4,3" fill-opacity="0.03" stroke-opacity="0.35"/>
+        <text x="498" y="400" fill="#1c1d24" font-size="12" font-weight="600" font-family="'Outfit', system-ui, sans-serif" text-anchor="middle">tracker</text>
+        <text x="498" y="418" fill="#4a5060" font-size="9" font-family="'DM Mono', ui-monospace, monospace" text-anchor="middle">Saved -> Offer (RLS)</text>
+
+        <!-- Global Restart Annotation (per anti-pattern rule: no spaghetti arrows from every state) -->
+        <text x="204" y="404" fill="#4a5060" font-size="14" font-style="italic" font-family="'DM Serif Display', Georgia, serif" text-anchor="middle">* → upload on New CV</text>
+        <text x="204" y="424" fill="#575e70" font-size="9" font-family="'DM Mono', ui-monospace, monospace" text-anchor="middle">aborts fetches · clears memory</text>
+
+        <!-- Legend -->
+        <line x1="40" y1="524" x2="920" y2="524" stroke="#1c1d24" stroke-width="0.8" stroke-opacity="0.12"/>
+        <text x="40" y="548" fill="#4a5060" font-size="8" font-family="'DM Mono', ui-monospace, monospace" letter-spacing="0.14em">LEGEND</text>
+
+        <rect x="128" y="540" width="16" height="12" rx="3" fill="#0a6c50" stroke="#0a6c50" stroke-width="1.2" fill-opacity="0.08"/>
+        <text x="152" y="549" fill="#4a5060" font-size="9" font-family="'DM Mono', ui-monospace, monospace">Focal interactive view</text>
+
+        <line x1="340" y1="546" x2="376" y2="546" stroke="#0a6c50" stroke-width="1.2" marker-end="url(#frontend-workflow-arrow-accent)"/>
+        <text x="388" y="549" fill="#4a5060" font-size="9" font-family="'DM Mono', ui-monospace, monospace">Primary match transition</text>
+
+        <line x1="588" y1="546" x2="624" y2="546" stroke="#4a5060" stroke-width="1" stroke-dasharray="5,4" marker-end="url(#frontend-workflow-arrow)"/>
+        <text x="636" y="549" fill="#4a5060" font-size="9" font-family="'DM Mono', ui-monospace, monospace">Bypass / recovery / sync</text>
+      </svg>

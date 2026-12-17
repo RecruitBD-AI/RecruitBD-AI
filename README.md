@@ -2,6 +2,12 @@
 
 RecruitBD-AI parses CVs (PDF, DOCX, scanned PDFs, and images) and ranks active Bangladesh job listings using hybrid quantized ONNX retrieval, Bangladesh domain taxonomies, optional LightGBM Learning-to-Rank reranking, and an on-demand EN/BN AI Career Advisor.
 
+## Architecture
+
+![RecruitBD-AI System Architecture](docs/diagrams/system-architecture.svg)
+
+*Source: [system-architecture.html](docs/diagrams/system-architecture.html)*
+
 ## Key Capabilities
 
 - **Multimodal CV Parsing**: Bounded subprocess PDF/DOCX extraction + automatic Gemini multimodal fallback for scanned PDFs and PNG/JPG/WebP CVs, plus a manual profile builder.

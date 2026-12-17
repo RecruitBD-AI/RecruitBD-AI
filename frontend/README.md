@@ -13,6 +13,12 @@ Upload a PDF/DOCX CV of up to 10 MiB, review the extracted profile, choose prefe
 
 Zustand owns navigation, the selected file, editable profile draft, preferences and result controls. React Query owns backend health and the parse/match mutations. Health polling is shared and differentiates offline, degraded and ready states. Parsing and matching have separate availability checks, so a stale usable index can still serve matches with backend warnings. POST requests are not retried automatically. Cancelling or restarting aborts requests and invalidates earlier sessions.
 
+## Workflow State Machine
+
+![Frontend Workflow State Machine](../docs/diagrams/frontend-workflow.svg)
+
+*Source: [frontend-workflow.html](../docs/diagrams/frontend-workflow.html)*
+
 CVs and results stay in memory and are not persisted to browser storage. Scores represent relative fit; null components are displayed as unknown/inapplicable. Eligible/ranked counts precede the optional confirmed-gap filter. Missing skills mean the CV contains no evidence of them. Demo results are labeled illustrative and never link to live vacancies.
 
 Validation:

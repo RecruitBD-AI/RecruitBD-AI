@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Supabase Postgres Schema and RLS Model</title>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Serif+Display:ital@0;1&family=Outfit:wght@400;500;600&family=DM+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --color-paper:  #f7f7f5;
+      --color-ink:    #1c1d24;
+      --color-muted:  #4a5060;
+      --color-accent: #0a6c50;
+      --color-link:   #25589e;
+      --font-sans:    'Outfit', system-ui, sans-serif;
+      --font-serif:   'DM Serif Display', Georgia, serif;
+      --font-mono:    'DM Mono', ui-monospace, monospace;
+    }
+    body {
+      font-family: var(--font-sans);
+      background: var(--color-paper);
+      color: var(--color-ink);
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 3rem 2rem;
+    }
+    .frame { max-width: 1040px; width: 100%; }
+    .diagram-container { width: 100%; overflow-x: auto; }
+    h1 {
+      font-family: var(--font-serif);
+      font-size: clamp(1.5rem, 2.4vw + 0.75rem, 2rem);
+      font-weight: 400;
+      letter-spacing: -0.02em;
+      line-height: 1.15;
+      color: var(--color-ink);
+      margin-bottom: 1.5rem;
+    }
+    svg { width: 100%; min-width: 960px; display: block; }
+    @media print {
+      .diagram-container { overflow-x: visible; }
+      svg { min-width: 0; }
+    }
+  </style>
+</head>
+<body>
+  <div class="frame">
+    <h1>User Profiles &amp; Saved Jobs Physical Schema</h1>
+    <div class="diagram-container">
+      <svg viewBox="0 0 960 620" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="database-schema-title database-schema-desc">
+        <title id="database-schema-title">User Profiles and Saved Jobs Physical Schema</title>
+        <desc id="database-schema-desc">Physical Postgres schema showing auth.users cascading deletes into RLS-protected public.user_profiles and public.saved_jobs tables with column types, constraints, and per-user indexes.</desc>
+        <defs>
+          <marker id="arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#4a5060"/></marker>
+          <marker id="arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#0a6c50"/></marker>
+          <marker id="arrow-link" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#25589e"/></marker>
+        </defs>
+
+        <rect width="100%" height="100%" fill="#f7f7f5"/>
+
+        <!-- Schema Groups -->
+        <rect x="40" y="48" width="248" height="184" rx="8" fill="rgba(28,29,36,0.02)" stroke="rgba(28,29,36,0.20)" stroke-width="0.8" stroke-dasharray="4,4"/>
+        <rect x="56" y="52" width="88" height="12" rx="2" fill="#f7f7f5"/>
+        <text x="100" y="61" fill="#575e70" font-size="8" font-family="'DM Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.14em">AUTH SCHEMA</text>
+
+        <rect x="448" y="48" width="472" height="480" rx="8" fill="rgba(28,29,36,0.02)" stroke="rgba(28,29,36,0.20)" stroke-width="0.8" stroke-dasharray="4,4"/>
+        <rect x="464" y="52" width="224" height="12" rx="2" fill="#f7f7f5"/>
+        <text x="576" y="61" fill="#575e70" font-size="8" font-family="'DM Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.14em">PUBLIC SCHEMA · RLS TO AUTHENTICATED</text>
+
+        <!-- Column-to-Column FK Connectors (drawn before tables, ±8px symmetric offset on auth.users.id center y=136) -->
+        <!-- FK 1: user_profiles.user_id (472, 128) -> auth.users.id (268, 128) -->
+        <line x1="472" y1="128" x2="268" y2="128" stroke="#4a5060" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <rect x="316" y="108" width="104" height="12" rx="2" fill="#f7f7f5"/>
+        <text x="368" y="117" fill="#575e70" font-size="8" font-family="'DM Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">ON DELETE CASCADE</text>
+
+        <!-- FK 2 (focal destructive cascade): saved_jobs.user_id (472, 336) -> auth.users.id (268, 144) -->
+        <path d="M 472,336 H 376 Q 368,336 368,328 V 152 Q 368,144 360,144 H 268" fill="none" stroke="#0a6c50" stroke-width="1.2" marker-end="url(#arrow-accent)"/>
+        <rect x="296" y="232" width="64" height="12" rx="2" fill="#f7f7f5"/>
+        <text x="328" y="241" fill="#0a6c50" font-size="8" font-family="'DM Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">CASCADE</text>
+
+        <!-- Table 1: auth.users (x=60, y=84, w=208, h=124) -->
+        <rect x="60" y="84" width="208" height="124" rx="6" fill="#f7f7f5"/>
+        <rect x="60" y="84" width="208" height="124" rx="6" fill="#ffffff" stroke="#1c1d24" stroke-width="1"/>
+        <text x="72" y="106" fill="#1c1d24" font-size="12" font-weight="600" font-family="'Outfit', system-ui, sans-serif">auth.users</text>
+        <rect x="216" y="96" width="40" height="12" rx="2" fill="none" stroke="rgba(28,29,36,0.35)" stroke-width="0.8"/>
+        <text x="236" y="105" fill="#4a5060" font-size="8" font-family="'DM Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">TABLE</text>
+        <line x1="60" y1="120" x2="268" y2="120" stroke="rgba(28,29,36,0.12)" stroke-width="0.8"/>
+
+        <!-- auth.users row 1 (y=120..144, center 136) -->
+        <text x="72" y="137" fill="#1c1d24" font-size="12" font-weight="500" font-family="'Outfit', system-ui, sans-serif">id</text>
+        <rect x="148" y="127" width="24" height="12" rx="2" fill="rgba(10,108,80,0.10)" stroke="rgba(10,108,80,0.45)" stroke-width="0.8"/>
+        <text x="160" y="136" fill="#0a6c50" font-size="8" font-family="'DM Mono', ui-monospace, monospace" text-anchor="middle">PK</text>
+        <text x="256" y="136" fill="#4a5060" font-size="9" font-family="'DM Mono', ui-monospace, monospace" text-anchor="end">uuid</text>
+
+        <!-- auth.users row 2 (y=144..168) -->
+        <rect x="61" y="144" width="206" height="24" fill="rgba(28,29,36,0.02)"/>
+        <text x="72" y="161" fill="#1c1d24" font-size="12" font-weight="400" font-family="'Outfit', system-ui, sans-serif">email</text>
+        <text x="256" y="160" fill="#4a5060" font-size="9" font-family="'DM Mono', ui-monospace, monospace" text-anchor="end">text</text>
+
+        <!-- auth.users overflow (y=168..196) -->
+        <text x="72" y="188" fill="#575e70" font-size="9" font-family="'DM Mono', ui-monospace, monospace">Supabase Auth managed</text>
+
+        <!-- Table 2: public.user_profiles (x=472, y=84, w=424, h=140) -->
+        <rect x="472" y="84" width="424" height="140" rx="6" fill="#f7f7f5"/>
+        <rect x="472" y="84" width="424" height="140" rx="6" fill="#ffffff" stroke="#1c1d24" stroke-width="1"/>
+        <text x="484" y="106" fill="#1c1d24" font-size="12" font-weight="600" font-family="'Outfit', system-ui, sans-serif">public.user_profiles</text>
+        <rect x="844" y="96" width="40" height="12" rx="2" fill="none" stroke="rgba(28,29,36,0.35)" stroke-width="0.8"/>
+        <text x="864" y="105" fill="#4a5060" font-size="8" font-family="'DM Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">TABLE</text>
+        <line x1="472" y1="120" x2="896" y2="120" stroke="rgba(28,29,36,0.12)" stroke-width="0.8"/>
+
+        <!-- Row 1 (y=120..144) -->
+        <text x="484" y="136" fill="#1c1d24" font-size="12" font-weight="500" font-family="'Outfit', system-ui, sans-serif">user_id</text>
+        <rect x="692" y="126" width="24" height="12" rx="2" fill="rgba(28,29,36,0.06)" stroke="rgba(28,29,36,0.25)" stroke-width="0.8"/>
+        <text x="704" y="135" fill="#4a5060" font-size="8" font-family="'DM Mono', ui-monospace, monospace" text-anchor="middle">PK</text>
+        <rect x="724" y="126" width="24" height="12" rx="2" fill="rgba(28,29,36,0.06)" stroke="rgba(28,29,36,0.25)" stroke-width="0.8"/>
+        <text x="736" y="135" fill="#4a5060" font-size="8" font-family="'DM Mono', ui-monospace, monospace" text-anchor="middle">FK</text>
+        <text x="884" y="136" fill="#4a5060" font-size="9" font-family="'DM Mono', ui-monospace, monospace" text-anchor="end">uuid</text>
+
+        <!-- Row 2 (y=144..168) -->
+        <rect x="473" y="144" width="422" height="24" fill="rgba(28,29,36,0.02)"/>
+        <text x="484" y="160" fill="#1c1d24" font-size="12" font-family="'Outfit', system-ui, sans-serif">cv_json</text>
+        <rect x="724" y="150" width="24" height="12" rx="2" fill="none" stroke="rgba(28,29,36,0.22)" stroke-width="0.8"/>
+        <text x="736" y="159" fill="#575e70" font-size="8" font-family="'DM Mono', ui-monospace, monospace" text-anchor="middle">NN</text>
+        <text x="884" y="160" fill="#4a5060" font-size="9" font-family="'DM Mono', ui-monospace, monospace" text-anchor="end">jsonb</text>
+
+        <!-- Row 3 (y=168..192) -->
+        <text x="484" y="184" fill="#1c1d24" font-size="12" font-family="'Outfit', system-ui, sans-serif">preferences_json</text>
+        <text x="884" y="184" fill="#4a5060" font-size="9" font-family="'DM Mono', ui-monospace, monospace" text-anchor="end">jsonb</text>
+
+        <!-- Row 4 (y=192..216) -->
+        <rect x="473" y="192" width="422" height="24" fill="rgba(28,29,36,0.02)"/>
+        <text x="484" y="208" fill="#1c1d24" font-size="12" font-family="'Outfit', system-ui, sans-serif">updated_at</text>
+        <text x="884" y="208" fill="#4a5060" font-size="9" font-family="'DM Mono', ui-monospace, monospace" text-anchor="end">timestamptz</text>
+
+        <!-- Table 3: public.saved_jobs (focal header band only, x=472, y=264, w=424, h=244) -->
+        <rect x="472" y="264" width="424" height="244" rx="6" fill="#f7f7f5"/>
+        <rect x="472" y="264" width="424" height="244" rx="6" fill="#ffffff" stroke="#1c1d24" stroke-width="1"/>
+        <!-- Accent header band only -->
+        <path d="M 478,264 H 890 Q 896,264 896,270 V 300 H 472 V 270 Q 472,264 478,264 Z" fill="rgba(10,108,80,0.08)"/>
+        <text x="484" y="286" fill="#1c1d24" font-size="12" font-weight="600" font-family="'Outfit', system-ui, sans-serif">public.saved_jobs</text>
+        <rect x="844" y="276" width="40" height="12" rx="2" fill="none" stroke="rgba(10,108,80,0.45)" stroke-width="0.8"/>
+        <text x="864" y="285" fill="#0a6c50" font-size="8" font-family="'DM Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">TABLE</text>
+        <line x1="472" y1="300" x2="896" y2="300" stroke="rgba(10,108,80,0.28)" stroke-width="0.8"/>
+
+        <!-- Row 1: id (y=300..324) -->
+        <text x="484" y="316" fill="#1c1d24" font-size="12" font-weight="500" font-family="'Outfit', system-ui, sans-serif">id</text>
+        <rect x="724" y="306" width="24" height="12" rx="2" fill="rgba(28,29,36,0.06)" stroke="rgba(28,29,36,0.25)" stroke-width="0.8"/>
+        <text x="736" y="315" fill="#4a5060" font-size="8" font-family="'DM Mono', ui-monospace, monospace" text-anchor="middle">PK</text>
+        <text x="884" y="316" fill="#4a5060" font-size="9" font-family="'DM Mono', ui-monospace, monospace" text-anchor="end">uuid</text>
+
+        <!-- Row 2: user_id (y=324..348, center 336) -->
+        <rect x="473" y="324" width="422" height="24" fill="rgba(28,29,36,0.02)"/>
+        <text x="484" y="340" fill="#1c1d24" font-size="12" font-weight="500" font-family="'Outfit', system-ui, sans-serif">user_id</text>
+        <rect x="692" y="330" width="24" height="12" rx="2" fill="rgba(10,108,80,0.10)" stroke="rgba(10,108,80,0.45)" stroke-width="0.8"/>
+        <text x="704" y="339" fill="#0a6c50" font-size="8" font-family="'DM Mono', ui-monospace, monospace" text-anchor="middle">FK</text>
+        <rect x="724" y="330" width="24" height="12" rx="2" fill="none" stroke="rgba(28,29,36,0.22)" stroke-width="0.8"/>
+        <text x="736" y="339" fill="#575e70" font-size="8" font-family="'DM Mono', ui-monospace, monospace" text-anchor="middle">UQ</text>
+        <text x="884" y="340" fill="#4a5060" font-size="9" font-family="'DM Mono', ui-monospace, monospace" text-anchor="end">uuid</text>
+
+        <!-- Row 3: job_id (y=348..372) -->
+        <text x="484" y="364" fill="#1c1d24" font-size="12" font-family="'Outfit', system-ui, sans-serif">job_id</text>
+        <rect x="724" y="354" width="24" height="12" rx="2" fill="none" stroke="rgba(28,29,36,0.22)" stroke-width="0.8"/>
+        <text x="736" y="363" fill="#575e70" font-size="8" font-family="'DM Mono', ui-monospace, monospace" text-anchor="middle">UQ</text>
+        <text x="884" y="364" fill="#4a5060" font-size="9" font-family="'DM Mono', ui-monospace, monospace" text-anchor="end">text (1..80)</text>
+
+        <!-- Row 4: match_score (y=372..396) -->
+        <rect x="473" y="372" width="422" height="24" fill="rgba(28,29,36,0.02)"/>
+        <text x="484" y="388" fill="#1c1d24" font-size="12" font-family="'Outfit', system-ui, sans-serif">match_score</text>
+        <text x="884" y="388" fill="#4a5060" font-size="9" font-family="'DM Mono', ui-monospace, monospace" text-anchor="end">real (0..100)</text>
+
+        <!-- Row 5: status (y=396..420) -->
+        <text x="484" y="412" fill="#1c1d24" font-size="12" font-family="'Outfit', system-ui, sans-serif">status</text>
+        <text x="884" y="412" fill="#4a5060" font-size="9" font-family="'DM Mono', ui-monospace, monospace" text-anchor="end">text (5 states)</text>
+
+        <!-- Overflow row (y=420..444) -->
+        <rect x="473" y="420" width="422" height="24" fill="rgba(28,29,36,0.02)"/>
+        <text x="484" y="436" fill="#575e70" font-size="9" font-family="'DM Mono', ui-monospace, monospace">+ 6 more columns (job_title, company, location, salary, deadline, notes)</text>
+
+        <!-- Index compartment (y=444..508) -->
+        <line x1="472" y1="444" x2="896" y2="444" stroke="rgba(28,29,36,0.12)" stroke-width="0.8"/>
+        <text x="484" y="460" fill="#575e70" font-size="8" font-family="'DM Mono', ui-monospace, monospace" letter-spacing="0.14em">INDEXES</text>
+        <text x="484" y="478" fill="#4a5060" font-size="9" font-family="'DM Mono', ui-monospace, monospace">idx_saved_jobs_user_updated (user_id, updated_at desc)</text>
+        <text x="484" y="494" fill="#4a5060" font-size="9" font-family="'DM Mono', ui-monospace, monospace">idx_saved_jobs_user_status (user_id, status)</text>
+
+        <!-- Editorial Callout -->
+        <text x="164" y="340" fill="#4a5060" font-size="14" font-style="italic" font-family="'DM Serif Display', Georgia, serif" text-anchor="middle">RLS: (select auth.uid()) = user_id</text>
+        <text x="164" y="364" fill="#575e70" font-size="9" font-family="'DM Mono', ui-monospace, monospace" text-anchor="middle">revoked from anon · no service_role</text>
+
+        <!-- Legend -->
+        <line x1="40" y1="556" x2="920" y2="556" stroke="rgba(28,29,36,0.12)" stroke-width="0.8"/>
+        <text x="40" y="580" fill="#4a5060" font-size="8" font-family="'DM Mono', ui-monospace, monospace" letter-spacing="0.14em">LEGEND</text>
+
+        <line x1="128" y1="576" x2="164" y2="576" stroke="#0a6c50" stroke-width="1.2" marker-end="url(#arrow-accent)"/>
+        <text x="176" y="580" fill="#4a5060" font-size="9" font-family="'DM Mono', ui-monospace, monospace">Focal cascade FK</text>
+
+        <line x1="336" y1="576" x2="372" y2="576" stroke="#4a5060" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <text x="384" y="580" fill="#4a5060" font-size="9" font-family="'DM Mono', ui-monospace, monospace">Foreign key</text>
+
+        <rect x="504" y="570" width="24" height="12" rx="2" fill="none" stroke="rgba(28,29,36,0.25)" stroke-width="0.8"/>
+        <text x="516" y="579" fill="#4a5060" font-size="8" font-family="'DM Mono', ui-monospace, monospace" text-anchor="middle">UQ</text>
+        <text x="536" y="580" fill="#4a5060" font-size="9" font-family="'DM Mono', ui-monospace, monospace">Unique (user_id, job_id)</text>
+      </svg>
+    </div>
+  </div>
+</body>
+</html>

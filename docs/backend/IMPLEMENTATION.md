@@ -77,6 +77,10 @@ uv run --locked recruitbd-ai --host 127.0.0.1 --port 8000
 
 ## API contract
 
+![CV Parse and Match Request Lifecycle](../diagrams/request-lifecycle.svg)
+
+*Source: [request-lifecycle.html](../diagrams/request-lifecycle.html)*
+
 `GET /health` returns liveness (200) and readiness details. `GET /readyz` returns 503 until a compatible encoder, fresh index and configured parser exist. Provider reachability is `not_checked`: health checks do not send paid model requests.
 
 `POST /parse-cv` accepts multipart field `file` with PDF, DOCX, or image CVs (PNG, JPG, WebP). Limits are 10 MiB upload, 20 PDF pages, 30,000 extracted characters, 20 MiB expanded DOCX and 15 seconds extraction time. The extraction subprocess has no manually imposed memory or CPU resource limits. Temporary uploads are deleted after success or failure. Scanned/image-only PDFs and image uploads automatically route through Gemini multimodal parsing when `CV_PARSER_PROVIDER=gemini` (non-vision providers like text-only Ollama return 422).
@@ -101,6 +105,10 @@ The exported schema is [openapi.json](openapi.json). Run `cd frontend && bun run
 
 ## Nightly publication and refresh
 
+![Nightly Snapshot Publication and Atomic Refresh](../diagrams/snapshot-refresh.svg)
+
+*Source: [snapshot-refresh.html](../diagrams/snapshot-refresh.html)*
+
 `.github/workflows/nightly-v2.yml` scrapes, normalizes, embeds, validates and publishes an immutable GitHub release, then commits `artifacts/latest.json`. Set repository variables:
 
 - `MODEL_REVISION=faf4aa4225822f3bc6376869cb1164e8e3feedd0`.
@@ -111,6 +119,14 @@ The v2 workflow retains the existing midnight UTC schedule (06:00 Asia/Dhaka); c
 Set `SNAPSHOT_POINTER_URL` to your controlled public pointer and include each download/redirect host in `SNAPSHOT_ALLOWED_HOSTS`. Runtime polls hourly, bounds downloads and archive extraction, validates hashes/model compatibility and atomically activates the snapshot. Bad downloads preserve the previous snapshot. Existing readers finish with their original mapping. A retained identical build can be reused for rollback or an activation retry; conflicting contents under the same ID are rejected. Private GitHub releases require a separate authenticated storage adapter.
 
 Release/pointer publication needs `contents: write`. Branch protection may require another pointer destination; do not weaken protections automatically. Review live upstream source/salary conventions and publication counts before rollout.
+
+## Optional Supabase accounts & RLS schema
+
+Anonymous CV parsing and matching require no database. To enable cloud-synced profiles and the Saved Jobs & Application Tracker (`/me/profile`, `/me/saved-jobs`), apply [backend/migrations/001_initial.sql](../../backend/migrations/001_initial.sql) and configure `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` (the API forwards the user's Bearer JWT to PostgREST so Postgres RLS enforces isolation without needing a `service_role` key).
+
+![User Profiles and Saved Jobs Physical Schema](../diagrams/database-schema.svg)
+
+*Source: [database-schema.html](../diagrams/database-schema.html)*
 
 ## Deployment
 

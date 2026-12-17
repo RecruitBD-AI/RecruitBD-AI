@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>RecruitBD-AI ML Training, Distillation and Two-Stage Ranking Pipeline</title>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Serif+Display:ital@0;1&family=Outfit:wght@400;500;600&family=DM+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --color-paper:  #f7f7f5;
+      --color-ink:    #1c1d24;
+      --color-muted:  #4a5060;
+      --color-accent: #0a6c50;
+      --color-link:   #25589e;
+      --font-sans:    'Outfit', system-ui, sans-serif;
+      --font-serif:   'DM Serif Display', Georgia, serif;
+      --font-mono:    'DM Mono', ui-monospace, monospace;
+    }
+    body {
+      font-family: var(--font-sans);
+      background: var(--color-paper);
+      color: var(--color-ink);
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 3rem 2rem;
+    }
+    .frame { max-width: 1320px; width: 100%; }
+    .diagram-container { width: 100%; overflow-x: auto; }
+    h1 {
+      font-family: var(--font-serif);
+      font-size: clamp(1.5rem, 2.4vw + 0.75rem, 2rem);
+      font-weight: 400;
+      letter-spacing: -0.02em;
+      line-height: 1.15;
+      color: var(--color-ink);
+      margin-bottom: 1.5rem;
+    }
+    svg { width: 100%; min-width: 1280px; display: block; }
+    @media print {
+      .diagram-container { overflow-x: visible; }
+      svg { min-width: 0; }
+    }
+  </style>
+</head>
+<body>
+  <div class="frame">
+    <h1>Offline Training, Distillation &amp; Two-Stage CPU ONNX Ranking</h1>
+    <div class="diagram-container">
+      <svg viewBox="0 0 1280 720" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="ml-pipeline-title ml-pipeline-desc">
+        <title id="ml-pipeline-title">Offline ML Training and Two-Stage Ranking Pipeline</title>
+        <desc id="ml-pipeline-desc">Architecture separating offline GPU training and teacher-student distillation from the two-stage CPU ONNX retrieval and LightGBM Learning-to-Rank reranking pipeline.</desc>
+        <defs>
+          <marker id="arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#4a5060"/></marker>
+          <marker id="arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#0a6c50"/></marker>
+          <marker id="arrow-link" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#25589e"/></marker>
+        </defs>
+
+        <rect width="100%" height="100%" fill="#f7f7f5"/>
+
+        <!-- Zones -->
+        <rect x="40" y="48" width="1200" height="236" rx="8" fill="rgba(28,29,36,0.02)" stroke="rgba(28,29,36,0.12)" stroke-width="0.8"/>
+        <rect x="56" y="52" width="320" height="12" rx="2" fill="#f7f7f5"/>
+        <text x="216" y="61" fill="#575e70" font-size="8" font-family="'DM Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.14em">OFFLINE TRAINING &amp; DISTILLATION · COLAB / CI</text>
+
+        <rect x="40" y="348" width="1200" height="224" rx="8" fill="rgba(28,29,36,0.02)" stroke="rgba(28,29,36,0.12)" stroke-width="0.8"/>
+        <rect x="56" y="352" width="324" height="12" rx="2" fill="#f7f7f5"/>
+        <text x="218" y="361" fill="#575e70" font-size="8" font-family="'DM Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.14em">ONLINE SERVING · 2-STAGE CPU ONNX (1 GiB RAM)</text>
+
+        <!-- Arrows (drawn before boxes) -->
+        <!-- N1 -> N2 (exit right y=148, enter left y=124) -->
+        <path d="M 268,148 H 308 Q 316,148 316,140 V 132 Q 316,124 324,124 H 360" fill="none" stroke="#4a5060" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <rect x="276" y="104" width="60" height="12" rx="2" fill="#f7f7f5"/>
+        <text x="306" y="113" fill="#575e70" font-size="8" font-family="'DM Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">TRIPLETS</text>
+
+        <!-- N1 -> N3 (exit right y=184, enter left y=224) -->
+        <path d="M 268,184 H 308 Q 316,184 316,192 V 216 Q 316,224 324,224 H 360" fill="none" stroke="#4a5060" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <rect x="276" y="232" width="56" height="12" rx="2" fill="#f7f7f5"/>
+        <text x="304" y="241" fill="#575e70" font-size="8" font-family="'DM Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">DISTILL</text>
+
+        <!-- N2 -> N4 (straight y=124) -->
+        <line x1="572" y1="124" x2="672" y2="124" stroke="#0a6c50" stroke-width="1.2" marker-end="url(#arrow-accent)"/>
+        <rect x="584" y="104" width="76" height="12" rx="2" fill="#f7f7f5"/>
+        <text x="622" y="113" fill="#0a6c50" font-size="8" font-family="'DM Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">INT8 EXPORT</text>
+
+        <!-- N4 -> N6 through open corridor y=316 -->
+        <path d="M 784,160 V 308 Q 784,316 776,316 H 212 Q 204,316 204,324 V 416" fill="none" stroke="#0a6c50" stroke-width="1" stroke-dasharray="5,4" marker-end="url(#arrow-accent)"/>
+        <rect x="444" y="296" width="96" height="12" rx="2" fill="#f7f7f5"/>
+        <text x="492" y="305" fill="#0a6c50" font-size="8" font-family="'DM Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">MODEL BUNDLE</text>
+
+        <!-- N5 -> N8 through open corridor y=316 (right side, no crossing!) -->
+        <path d="M 1096,216 V 308 Q 1096,316 1088,316 H 920 Q 912,316 912,324 V 416" fill="none" stroke="#25589e" stroke-width="1" stroke-dasharray="5,4" marker-end="url(#arrow-link)"/>
+        <rect x="960" y="296" width="84" height="12" rx="2" fill="#f7f7f5"/>
+        <text x="1002" y="305" fill="#575e70" font-size="8" font-family="'DM Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">RANKER.ONNX</text>
+
+        <!-- N6 -> N7 (straight y=460) -->
+        <line x1="336" y1="460" x2="444" y2="460" stroke="#4a5060" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <rect x="360" y="440" width="60" height="12" rx="2" fill="#f7f7f5"/>
+        <text x="390" y="449" fill="#575e70" font-size="8" font-family="'DM Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">TOP 200</text>
+
+        <!-- N7 -> N8 (straight y=460, focal accent) -->
+        <line x1="680" y1="460" x2="796" y2="460" stroke="#0a6c50" stroke-width="1.2" marker-end="url(#arrow-accent)"/>
+        <rect x="700" y="440" width="76" height="12" rx="2" fill="#f7f7f5"/>
+        <text x="738" y="449" fill="#0a6c50" font-size="8" font-family="'DM Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">FLOAT32[18]</text>
+
+        <!-- Offline Nodes -->
+        <!-- N1 -->
+        <rect x="72" y="124" width="196" height="84" rx="6" fill="#f7f7f5"/>
+        <rect x="72" y="124" width="196" height="84" rx="6" fill="rgba(74,80,96,0.10)" stroke="#575e70" stroke-width="1"/>
+        <rect x="80" y="132" width="44" height="12" rx="2" fill="none" stroke="rgba(87,94,112,0.40)" stroke-width="0.8"/>
+        <text x="102" y="141" fill="#575e70" font-size="8" font-family="'DM Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">CORPUS</text>
+        <text x="170" y="168" fill="#1c1d24" font-size="12" font-weight="600" font-family="'Outfit', system-ui, sans-serif" text-anchor="middle">Bdjobs Listings</text>
+        <text x="170" y="186" fill="#4a5060" font-size="9" font-family="'DM Mono', ui-monospace, monospace" text-anchor="middle">company-stratified split</text>
+
+        <!-- N2 -->
+        <rect x="364" y="88" width="208" height="72" rx="6" fill="#f7f7f5"/>
+        <rect x="364" y="88" width="208" height="72" rx="6" fill="#ffffff" stroke="#1c1d24" stroke-width="1"/>
+        <rect x="372" y="96" width="40" height="12" rx="2" fill="none" stroke="rgba(28,29,36,0.35)" stroke-width="0.8"/>
+        <text x="392" y="105" fill="#4a5060" font-size="8" font-family="'DM Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">PAIRS</text>
+        <text x="468" y="128" fill="#1c1d24" font-size="12" font-weight="600" font-family="'Outfit', system-ui, sans-serif" text-anchor="middle">EN/BN Pair Builder</text>
+        <text x="468" y="144" fill="#4a5060" font-size="9" font-family="'DM Mono', ui-monospace, monospace" text-anchor="middle">BM25 hard negatives</text>
+
+        <!-- N3 -->
+        <rect x="364" y="188" width="208" height="72" rx="6" fill="#f7f7f5"/>
+        <rect x="364" y="188" width="208" height="72" rx="6" fill="#ffffff" stroke="#1c1d24" stroke-width="1"/>
+        <rect x="372" y="196" width="52" height="12" rx="2" fill="none" stroke="rgba(28,29,36,0.35)" stroke-width="0.8"/>
+        <text x="398" y="205" fill="#4a5060" font-size="8" font-family="'DM Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">STUDENT</text>
+        <text x="468" y="228" fill="#1c1d24" font-size="12" font-weight="600" font-family="'Outfit', system-ui, sans-serif" text-anchor="middle">Distilled Extractor</text>
+        <text x="468" y="244" fill="#4a5060" font-size="9" font-family="'DM Mono', ui-monospace, monospace" text-anchor="middle">Gemini -> NumPy JSON (CI)</text>
+
+        <!-- N4 (focal) -->
+        <rect x="676" y="88" width="216" height="72" rx="6" fill="#f7f7f5"/>
+        <rect x="676" y="88" width="216" height="72" rx="6" fill="rgba(10,108,80,0.08)" stroke="#0a6c50" stroke-width="1.2"/>
+        <rect x="684" y="96" width="52" height="12" rx="2" fill="none" stroke="rgba(10,108,80,0.45)" stroke-width="0.8"/>
+        <text x="710" y="105" fill="#0a6c50" font-size="8" font-family="'DM Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">ENCODER</text>
+        <text x="784" y="128" fill="#1c1d24" font-size="12" font-weight="600" font-family="'Outfit', system-ui, sans-serif" text-anchor="middle">Fine-Tuned E5 ONNX</text>
+        <text x="784" y="144" fill="#4a5060" font-size="9" font-family="'DM Mono', ui-monospace, monospace" text-anchor="middle">INT8 · 384d · 512 tokens</text>
+
+        <!-- N5 -->
+        <rect x="984" y="136" width="224" height="80" rx="6" fill="#f7f7f5"/>
+        <rect x="984" y="136" width="224" height="80" rx="6" fill="#ffffff" stroke="#1c1d24" stroke-width="1"/>
+        <rect x="992" y="144" width="44" height="12" rx="2" fill="none" stroke="rgba(28,29,36,0.35)" stroke-width="0.8"/>
+        <text x="1014" y="153" fill="#4a5060" font-size="8" font-family="'DM Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">TRAINER</text>
+        <text x="1096" y="180" fill="#1c1d24" font-size="12" font-weight="600" font-family="'Outfit', system-ui, sans-serif" text-anchor="middle">LightGBM LambdaRank</text>
+        <text x="1096" y="198" fill="#4a5060" font-size="9" font-family="'DM Mono', ui-monospace, monospace" text-anchor="middle">5-fold NDCG@10 + Platt</text>
+
+        <!-- Online Nodes -->
+        <!-- N6 -->
+        <rect x="72" y="420" width="264" height="84" rx="6" fill="#f7f7f5"/>
+        <rect x="72" y="420" width="264" height="84" rx="6" fill="#ffffff" stroke="#1c1d24" stroke-width="1"/>
+        <rect x="80" y="428" width="56" height="12" rx="2" fill="none" stroke="rgba(28,29,36,0.35)" stroke-width="0.8"/>
+        <text x="108" y="437" fill="#4a5060" font-size="8" font-family="'DM Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">STAGE 1</text>
+        <text x="204" y="464" fill="#1c1d24" font-size="12" font-weight="600" font-family="'Outfit', system-ui, sans-serif" text-anchor="middle">Bi-Encoder ONNX ∪ BM25</text>
+        <text x="204" y="482" fill="#4a5060" font-size="9" font-family="'DM Mono', ui-monospace, monospace" text-anchor="middle">top-100 dense ∪ top-100 lexical</text>
+
+        <!-- N7 -->
+        <rect x="448" y="420" width="232" height="84" rx="6" fill="#f7f7f5"/>
+        <rect x="448" y="420" width="232" height="84" rx="6" fill="rgba(28,29,36,0.05)" stroke="#4a5060" stroke-width="1"/>
+        <rect x="456" y="428" width="56" height="12" rx="2" fill="none" stroke="rgba(74,80,96,0.40)" stroke-width="0.8"/>
+        <text x="484" y="437" fill="#575e70" font-size="8" font-family="'DM Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">SHARED</text>
+        <text x="564" y="464" fill="#1c1d24" font-size="12" font-weight="600" font-family="'Outfit', system-ui, sans-serif" text-anchor="middle">18-Feature Extractor</text>
+        <text x="564" y="482" fill="#4a5060" font-size="9" font-family="'DM Mono', ui-monospace, monospace" text-anchor="middle">zero train-serve skew</text>
+
+        <!-- N8 (focal) -->
+        <rect x="800" y="420" width="224" height="84" rx="6" fill="#f7f7f5"/>
+        <rect x="800" y="420" width="224" height="84" rx="6" fill="rgba(10,108,80,0.08)" stroke="#0a6c50" stroke-width="1.2"/>
+        <rect x="808" y="428" width="56" height="12" rx="2" fill="none" stroke="rgba(10,108,80,0.45)" stroke-width="0.8"/>
+        <text x="836" y="437" fill="#0a6c50" font-size="8" font-family="'DM Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">STAGE 2</text>
+        <text x="912" y="464" fill="#1c1d24" font-size="12" font-weight="600" font-family="'Outfit', system-ui, sans-serif" text-anchor="middle">LTR ONNX Reranker</text>
+        <text x="912" y="482" fill="#4a5060" font-size="9" font-family="'DM Mono', ui-monospace, monospace" text-anchor="middle">&lt;2 ms batch · 0–100 score</text>
+
+        <!-- Editorial Callout -->
+        <text x="1132" y="456" fill="#4a5060" font-size="14" font-style="italic" font-family="'DM Serif Display', Georgia, serif" text-anchor="middle">Falls back to rules-v2</text>
+        <text x="1132" y="476" fill="#575e70" font-size="9" font-family="'DM Mono', ui-monospace, monospace" text-anchor="middle">when ranker.onnx absent</text>
+
+        <!-- Legend -->
+        <line x1="40" y1="624" x2="1240" y2="624" stroke="rgba(28,29,36,0.12)" stroke-width="0.8"/>
+        <text x="40" y="648" fill="#4a5060" font-size="8" font-family="'DM Mono', ui-monospace, monospace" letter-spacing="0.14em">LEGEND</text>
+
+        <rect x="128" y="640" width="16" height="12" rx="2" fill="rgba(10,108,80,0.08)" stroke="#0a6c50" stroke-width="1.2"/>
+        <text x="152" y="649" fill="#4a5060" font-size="9" font-family="'DM Mono', ui-monospace, monospace">Focal ONNX serving artifact</text>
+
+        <line x1="376" y1="646" x2="412" y2="646" stroke="#0a6c50" stroke-width="1" stroke-dasharray="5,4" marker-end="url(#arrow-accent)"/>
+        <text x="424" y="649" fill="#4a5060" font-size="9" font-family="'DM Mono', ui-monospace, monospace">Offline-to-runtime artifact deploy</text>
+
+        <line x1="680" y1="646" x2="716" y2="646" stroke="#4a5060" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <text x="728" y="649" fill="#4a5060" font-size="9" font-family="'DM Mono', ui-monospace, monospace">Pipeline data flow</text>
+      </svg>
+    </div>
+  </div>
+</body>
+</html>

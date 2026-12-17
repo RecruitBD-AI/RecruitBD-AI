@@ -2,6 +2,10 @@
 
 ## 1. Architecture Overview
 
+![Offline ML Training, Distillation and Two-Stage Ranking Pipeline](../diagrams/ml-pipeline.svg)
+
+*Source: [ml-pipeline.html](../diagrams/ml-pipeline.html)*
+
 RecruitBD-AI uses a two-stage hybrid retrieval and ranking pipeline tailored to the Bangladesh job market (English, Bangla, and code-switched Banglish) while fitting within a **2 vCPU / 1 GiB RAM** CPU-only serving budget:
 
 1. **Document Ingestion & CV Parsing** (`backend/extraction.py`, `backend/providers.py`)
