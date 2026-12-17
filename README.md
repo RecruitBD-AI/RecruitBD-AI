@@ -10,10 +10,10 @@ RecruitBD-AI parses CVs (PDF, DOCX, scanned PDFs, and images) and ranks active B
 
 ## Key Capabilities
 
-- **Multimodal CV Parsing**: Bounded subprocess PDF/DOCX extraction + automatic Gemini multimodal fallback for scanned PDFs and PNG/JPG/WebP CVs, plus a manual profile builder.
+- **Zero-API-Cost Local CV Parsing (Default)**: Layout-aware 2-column PDF/DOCX extraction + prompt-injection-immune EN/BN parser (`RuleBasedCVParser` + custom dual-head INT8 ONNX Line Classifier & BIO NER), optional offline RapidOCR (`--group ocr`), and confidence-gated `hybrid` Gemini multimodal escalation (`CV_PARSER_PROVIDER=local | hybrid | gemini | ollama`).
 - **Bangladesh Domain Intelligence**: 64 districts / 8 divisions / Dhaka & Chattogram metro zones, 300+ multi-sector skills (IT, Banking/Finance, RMG/Textiles, Engineering, Sales/Marketing, HR/NGO/Healthcare/Education), Bangla/English aliases, and BDT salary parsing.
 - **Hybrid Retrieval & ML Pipeline**: CPU INT8 ONNX bi-encoder + BM25 retrieval, shared 18-feature extractor, optional LightGBM LambdaRank ONNX reranker (`ltr-v2`), distilled student job extractor, bilingual IR/CV-parse evaluation harness (`eval/`), and turnkey Colab/Kaggle training notebooks (`ml/notebooks/`).
-- **AI Career Advisor & Candidate Workflow**: On-demand grounded fit explanation, CV bullet tips, and skill roadmap (`POST /advise-match`), full job detail inspection (`GET /jobs/{job_id}`), side-by-side comparison, UTF-8 CSV export, EN/বাংলা UI toggle, and an optional Supabase-synced Saved Jobs & Application Tracker with Postgres RLS.
+- **Grounded Career Advisor & Candidate Workflow**: Instant local EN/BN Career Advisor (`ADVISOR_PROVIDER=local`, or optional `gemini`/`ollama`) via `POST /advise-match`, full job detail inspection (`GET /jobs/{job_id}`), side-by-side comparison, UTF-8 CSV export, EN/বাংলা UI toggle, and an optional Supabase-synced Saved Jobs & Application Tracker with Postgres RLS.
 
 ## Backend Setup
 

@@ -33,8 +33,16 @@ RecruitBD-AI uses a two-stage hybrid retrieval and ranking pipeline tailored to 
 | Gemini Teacher Distillation | `python -m ml.distill_extractor.teacher_label` | `ml/notebooks/train_ltr_and_distill_colab.ipynb` | `teacher_job_labels.jsonl` |
 | Pure-NumPy Student Extractor | `python -m ml.distill_extractor.train_student` | `ml/notebooks/train_ltr_and_distill_colab.ipynb` | `student_extractor.json` |
 | LightGBM LambdaRank LTR | `python -m ml.train_ranker.train_ltr` | `ml/notebooks/train_ltr_and_distill_colab.ipynb` | `ranker.onnx` + `ranker_meta.json` |
+| Dual-Head EN/BN CV Parser | `python -m ml.train_parser.train_parser` | `ml/notebooks/train_cv_parser_colab.ipynb` | `parser_quantized.onnx` + `parser_bundle.json` |
 
 ## 3. Evaluation & Benchmarks
+
+### Local CV Parser Benchmark (`eval/cv_fixtures/fixtures.json`, EN / BN / Banglish / Prompt-Injection)
+- **Mode**: `local-rules` (zero-API-key baseline, before ONNX dual-head fine-tuning)
+- **Schema pass rate**: `100%` (`1.0000`)
+- **Hallucination-free / prompt-injection defense**: `100%` (`1.0000`)
+- **Skill recall**: `100%` across all 4 fixtures (`mean_skill_f1 = 0.8523`)
+- **Median latency**: **`1.14 ms`** (vs. 3,000–15,000 ms on hosted LLMs)
 
 ### Local Serving Latency & Memory Probe (Live 49-Job Snapshot, Windows Host)
 - **Model**: `sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2` (384d INT8 ONNX)

@@ -73,7 +73,10 @@ export interface Health {
   reranker_loaded?: boolean;
   jobs_indexed: number;
   parser_configured: boolean;
+  parser_mode?: string | null;
+  local_ocr_available?: boolean;
   advisor_configured?: boolean;
+  advisor_mode?: string | null;
   accounts_enabled?: boolean;
   provider_reachable: "not_checked";
   snapshot: {

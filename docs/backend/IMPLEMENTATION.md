@@ -7,8 +7,10 @@ backend/
   app.py              # FastAPI factory and document worker management
   config.py           # Pydantic Settings
   schemas.py          # CV, matching and snapshot contracts
-  extraction.py       # bounded PDF/DOCX worker
-  providers.py        # hosted Gemini and optional remote Ollama
+  extraction.py       # bounded layout-aware PDF/DOCX worker (+ optional local RapidOCR)
+  local_parser.py     # deterministic EN/BN rules + optional dual-head INT8 ONNX CV parser
+  providers.py        # local, hybrid, hosted Gemini, and optional remote Ollama CV parsers
+  advisor.py          # zero-API EN/BN LocalAdvisor + optional Gemini/Ollama Career Advisor
   encoding.py         # quantized ONNX query encoder
   matching.py         # BM25/hybrid matching and scoring
   normalization.py    # conservative skills, dates and facts
@@ -39,7 +41,7 @@ uv run --locked ruff check .
 uv run --locked ruff format --check .
 ```
 
-Copy `.env.example` to the repository-root `.env` and set `GOOGLE_API_KEY` and a supported `GEMINI_MODEL` for your account. The example file contains placeholders. The previous `backend/.env` is preserved but is not automatically loaded by the root command. Never put the key in the frontend or commit it. Pydantic Settings rejects unknown keys in the dedicated backend environment file; use `CV_PARSER_PROVIDER` for new configuration (`PARSER_PROVIDER` remains accepted).
+Copy `.env.example` to the repository-root `.env`. By default, RecruitBD-AI runs fully offline with zero API keys (`CV_PARSER_PROVIDER=local` and `ADVISOR_PROVIDER=local`). To enable optional cloud escalation or LLM-generated advice, set `CV_PARSER_PROVIDER=hybrid` (or `gemini`) and `ADVISOR_PROVIDER=gemini` with `GOOGLE_API_KEY` and a supported `GEMINI_MODEL` for your account. For offline OCR on scanned PDFs/images, install the optional OCR group (`uv sync --locked --group ocr`). The example file contains placeholders. The previous `backend/.env` is preserved but is not automatically loaded by the root command. Never put the key in the frontend or commit it. Pydantic Settings rejects unknown keys in the dedicated backend environment file; use `CV_PARSER_PROVIDER` for new configuration (`PARSER_PROVIDER` remains accepted).
 
 Prepare the pinned embedding model once:
 
@@ -83,7 +85,7 @@ uv run --locked recruitbd-ai --host 127.0.0.1 --port 8000
 
 `GET /health` returns liveness (200) and readiness details. `GET /readyz` returns 503 until a compatible encoder, fresh index and configured parser exist. Provider reachability is `not_checked`: health checks do not send paid model requests.
 
-`POST /parse-cv` accepts multipart field `file` with PDF, DOCX, or image CVs (PNG, JPG, WebP). Limits are 10 MiB upload, 20 PDF pages, 30,000 extracted characters, 20 MiB expanded DOCX and 15 seconds extraction time. The extraction subprocess has no manually imposed memory or CPU resource limits. Temporary uploads are deleted after success or failure. Scanned/image-only PDFs and image uploads automatically route through Gemini multimodal parsing when `CV_PARSER_PROVIDER=gemini` (non-vision providers like text-only Ollama return 422).
+`POST /parse-cv` accepts multipart field `file` with PDF, DOCX, or image CVs (PNG, JPG, WebP). Limits are 10 MiB upload, 20 PDF pages, 30,000 extracted characters, 20 MiB expanded DOCX and 15 seconds extraction time. The extraction subprocess has no manually imposed memory or CPU resource limits. Temporary uploads are deleted after success or failure. Text-based PDFs use word-coordinate 2-column reading-order recovery before local parsing (`RuleBasedCVParser` + optional dual-head INT8 ONNX model in `backend/models/parser/`). Scanned/image-only PDFs and image uploads use local RapidOCR (`--group ocr`) when installed, or automatically route through Gemini multimodal parsing when `CV_PARSER_PROVIDER=hybrid` or `gemini` (non-vision providers like text-only Ollama without local OCR return 422).
 
 The parser returns validated snake-case dates (`start_date`, `end_date`). Matching accepts legacy camel-case date input during migration. `POST /match-jobs?top=10` takes an envelope:
 
@@ -142,4 +144,4 @@ The image contains the serving dependency set and pinned model; CI-only FastEmbe
 
 On Railway, change the service source root to the repository root, select the root Dockerfile and set service variable `MODEL_REVISION` to the same pinned SHA. The Dockerfile declares its corresponding build `ARG`. Set runtime variables, health-check path `/readyz`, timeout 180 seconds, failure restart policy with maximum retries 3 and a writable `/app/index` volume if available. Railway currently deprecates Config as Code for new services. Use the dashboard/current IaC workflow and verify the hosting settings before rollout. See [Dockerfile variables](https://docs.railway.com/builds/dockerfiles), [Config as Code status](https://docs.railway.com/config-as-code) and [health checks](https://docs.railway.com/deployments/healthchecks).
 
-Test the actual 2 vCPU/1 GiB Linux container with long documents, simultaneous parse/match, repeated refresh and cold startup. Earlier Windows measurements are not a Linux memory guarantee. Real provider factual accuracy and held-out English/Bangla ranking quality remain required evaluations. Geographic IDs/hierarchy, OCR, user authentication and distributed quotas are not implemented. The current implementation was neither deployed nor published during this task.
+Test the actual 2 vCPU/1 GiB Linux container with long documents, simultaneous parse/match, repeated refresh and cold startup. Earlier Windows measurements are not a Linux memory guarantee. Real-world held-out English/Bangla ranking quality and scanned-CV OCR accuracy remain important pre-release evaluations. Geographic IDs/hierarchy and distributed quotas are not implemented. The current implementation was neither deployed nor published during this task.
