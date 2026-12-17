@@ -12,6 +12,7 @@ from typing import Literal
 from pydantic import BaseModel, Field
 
 from backend.config import Settings
+from backend.providers import gemini_json_schema
 
 SECTORS = Literal[
     "software_it",
@@ -82,8 +83,9 @@ async def label_csv(
                     config=types.GenerateContentConfig(
                         system_instruction=TEACHER_PROMPT,
                         response_mime_type="application/json",
-                        response_schema=TeacherJobLabel,
+                        response_json_schema=gemini_json_schema(TeacherJobLabel),
                         temperature=0,
+                        automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True),
                     ),
                 )
                 parsed = TeacherJobLabel.model_validate_json(response.text)

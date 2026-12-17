@@ -9,7 +9,8 @@ import pytest
 from backend.app import extract_process
 from backend.config import Settings
 from backend.extraction import DocumentError, extract_text, inspect_document
-from backend.providers import GeminiParser, OllamaParser, ProviderError, validate_output
+from backend.providers import GeminiParser, OllamaParser, ProviderError, gemini_json_schema, validate_output
+from backend.schemas import CV, MatchAdvice
 
 
 def test_docx_tables_headers_and_process(tmp_path):
@@ -80,6 +81,13 @@ def test_gemini_sdk_schema_and_async_call_without_network():
     assert asyncio.run(parser.parse("CV text")).skills == ["Python"]
     assert calls[0]["contents"] == "CV text"
     assert calls[0]["config"].response_mime_type == "application/json"
+    assert calls[0]["config"].response_json_schema is not None
+    assert calls[0]["config"].automatic_function_calling.disable is True
+    for model_cls in (CV, MatchAdvice):
+        dumped = str(gemini_json_schema(model_cls))
+        assert "additionalProperties" not in dumped
+        assert "maxLength" not in dumped
+        assert "maxItems" not in dumped
 
 
 def test_ollama_is_optional_remote_json_service():
