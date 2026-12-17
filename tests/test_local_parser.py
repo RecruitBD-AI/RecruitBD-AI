@@ -158,8 +158,14 @@ def test_hybrid_parser_escalates_only_on_low_confidence():
     assert isinstance(degraded, CV)
 
 
-def test_zero_api_key_end_to_end_parse_match_and_local_advisor(store, encoder, job):
-    settings = Settings(_env_file=None, index_dir=store.root, parser_provider="local", advisor_provider="local")
+def test_zero_api_key_end_to_end_parse_match_and_local_advisor(tmp_path, store, encoder, job):
+    settings = Settings(
+        _env_file=None,
+        index_dir=store.root,
+        parser_model_dir=tmp_path / "missing-parser",
+        parser_provider="local",
+        advisor_provider="local",
+    )
     assert settings.google_api_key.get_secret_value() == ""
 
     async def extract_stub(path, extension, s):

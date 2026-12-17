@@ -38,11 +38,11 @@ RecruitBD-AI uses a two-stage hybrid retrieval and ranking pipeline tailored to 
 ## 3. Evaluation & Benchmarks
 
 ### Local CV Parser Benchmark (`eval/cv_fixtures/fixtures.json`, EN / BN / Banglish / Prompt-Injection)
-- **Mode**: `local-rules` (zero-API-key baseline, before ONNX dual-head fine-tuning)
-- **Schema pass rate**: `100%` (`1.0000`)
-- **Hallucination-free / prompt-injection defense**: `100%` (`1.0000`)
-- **Skill recall**: `100%` across all 4 fixtures (`mean_skill_f1 = 0.8523`)
-- **Median latency**: **`1.14 ms`** (vs. 3,000–15,000 ms on hosted LLMs)
+
+| Mode | Model / Size | Schema Pass | Hallucination-Free | Skill Recall | Mean Skill F1 | Headerless Exp/Edu Extraction | Median Latency (CPU) |
+|---|---|---:|---:|---:|---:|---|---:|
+| `local-rules` | Deterministic EN/BN rules (`0 MB`) | `100%` | `100%` | `100%` | `0.8523` | Fails without headers (`0 / 0`) | **`1.14 ms`** |
+| `local-onnx` | Dual-head `paraphrase-multilingual-MiniLM-L12-v2` INT8 ONNX (`112.7 MB`, trained 4 epochs BF16 on RTX 3070 over 4,500 EN/BN/Banglish CVs; held-out synthetic `test_line_macro_f1 = 1.0`, `test_ner_micro_f1 = 1.0`) | `100%` | `100%` | `100%` | `0.8523` | Recovers experience & education cleanly (`conf = 1.0`) | **`198.1 ms`** |
 
 ### Local Serving Latency & Memory Probe (Live 49-Job Snapshot, Windows Host)
 - **Model**: `sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2` (384d INT8 ONNX)

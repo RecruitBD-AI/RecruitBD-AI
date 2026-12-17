@@ -89,39 +89,84 @@ def train_parser(
 
     class LineDataset(Dataset):
         def __init__(self, records: list[dict]):
-            self.records = records
-
-        def __len__(self) -> int:
-            return len(self.records)
-
-        def __getitem__(self, idx: int) -> dict:
-            rec = self.records[idx]
-            enc = tokenizer(
-                rec["text"],
+            texts = [rec["text"] for rec in records]
+            encodings = tokenizer(
+                texts,
                 truncation=True,
                 padding="max_length",
                 max_length=max_length,
                 return_offsets_mapping=True,
             )
-            ner_y = align_bio_labels(enc["offset_mapping"], rec.get("entities", []), ner_to_id)
+            self.input_ids = torch.tensor(encodings["input_ids"], dtype=torch.long)
+            self.attention_mask = torch.tensor(encodings["attention_mask"], dtype=torch.long)
+            self.line_y = torch.tensor([line_to_id[rec["line_role"]] for rec in records], dtype=torch.long)
+            self.ner_y = torch.tensor(
+                [
+                    align_bio_labels(offsets, rec.get("entities", []), ner_to_id)
+                    for offsets, rec in zip(encodings["offset_mapping"], records, strict=True)
+                ],
+                dtype=torch.long,
+            )
+
+        def __len__(self) -> int:
+            return len(self.line_y)
+
+        def __getitem__(self, idx: int) -> dict:
             return {
-                "input_ids": torch.tensor(enc["input_ids"], dtype=torch.long),
-                "attention_mask": torch.tensor(enc["attention_mask"], dtype=torch.long),
-                "line_y": torch.tensor(line_to_id[rec["line_role"]], dtype=torch.long),
-                "ner_y": torch.tensor(ner_y, dtype=torch.long),
+                "input_ids": self.input_ids[idx],
+                "attention_mask": self.attention_mask[idx],
+                "line_y": self.line_y[idx],
+                "ner_y": self.ner_y[idx],
             }
 
     train_lines = _load_lines(data_dir / "train.jsonl")
     val_lines = _load_lines(data_dir / "val.jsonl")
-    train_loader = DataLoader(LineDataset(train_lines), batch_size=batch_size, shuffle=True)
-    val_loader = DataLoader(LineDataset(val_lines), batch_size=batch_size, shuffle=False)
+    test_path = data_dir / "test.jsonl"
+    test_lines = _load_lines(test_path) if test_path.is_file() else []
 
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    use_bf16 = device.type == "cuda" and torch.cuda.is_bf16_supported()
+    pin = device.type == "cuda"
+    if device.type == "cuda":
+        print(f"Training on {torch.cuda.get_device_name(0)} (bf16={use_bf16})")
+    else:
+        print("Training on CPU")
+
+    train_loader = DataLoader(LineDataset(train_lines), batch_size=batch_size, shuffle=True, pin_memory=pin)
+    val_loader = DataLoader(LineDataset(val_lines), batch_size=batch_size, shuffle=False, pin_memory=pin)
+    test_loader = (
+        DataLoader(LineDataset(test_lines), batch_size=batch_size, shuffle=False, pin_memory=pin)
+        if test_lines
+        else None
+    )
+
     DualHeadCVParser = build_dual_head_class()
     model = DualHeadCVParser(base_model, len(LINE_LABELS), len(NER_LABELS)).to(device)
     optimizer = torch.optim.AdamW(model.parameters(), lr=learning_rate, weight_decay=0.01)
     line_loss_fn = nn.CrossEntropyLoss()
     ner_loss_fn = nn.CrossEntropyLoss(ignore_index=-100)
+    non_o_labels = [i for i in range(1, len(NER_LABELS))]
+
+    def _evaluate(loader: DataLoader) -> tuple[float, float, float]:
+        model.eval()
+        line_true, line_pred, ner_true, ner_pred = [], [], [], []
+        with torch.no_grad():
+            for batch in loader:
+                ids = batch["input_ids"].to(device, non_blocking=pin)
+                mask = batch["attention_mask"].to(device, non_blocking=pin)
+                with torch.amp.autocast("cuda", dtype=torch.bfloat16, enabled=use_bf16):
+                    l_log, t_log = model(ids, mask)
+                line_true.extend(batch["line_y"].tolist())
+                line_pred.extend(l_log.argmax(dim=-1).cpu().tolist())
+                ny = batch["ner_y"].view(-1).tolist()
+                np_pred = t_log.argmax(dim=-1).cpu().view(-1).tolist()
+                for yt, yp in zip(ny, np_pred, strict=True):
+                    if yt != -100:
+                        ner_true.append(yt)
+                        ner_pred.append(yp)
+        lf1 = round(float(f1_score(line_true, line_pred, average="macro", zero_division=0)), 4)
+        nf1 = round(float(f1_score(ner_true, ner_pred, labels=non_o_labels, average="micro", zero_division=0)), 4)
+        return lf1, nf1, round((lf1 + nf1) / 2, 4)
 
     best_score = -1.0
     best_dir = output_dir / "best"
@@ -132,34 +177,22 @@ def train_parser(
         model.train()
         total_loss = 0.0
         for batch in train_loader:
-            optimizer.zero_grad()
-            line_logits, token_logits = model(batch["input_ids"].to(device), batch["attention_mask"].to(device))
-            loss_line = line_loss_fn(line_logits, batch["line_y"].to(device))
-            loss_ner = ner_loss_fn(token_logits.view(-1, len(NER_LABELS)), batch["ner_y"].to(device).view(-1))
-            loss = loss_line + 1.5 * loss_ner
+            optimizer.zero_grad(set_to_none=True)
+            ids = batch["input_ids"].to(device, non_blocking=pin)
+            mask = batch["attention_mask"].to(device, non_blocking=pin)
+            ly = batch["line_y"].to(device, non_blocking=pin)
+            ny = batch["ner_y"].to(device, non_blocking=pin)
+            with torch.amp.autocast("cuda", dtype=torch.bfloat16, enabled=use_bf16):
+                line_logits, token_logits = model(ids, mask)
+                loss_line = line_loss_fn(line_logits, ly)
+                loss_ner = ner_loss_fn(token_logits.view(-1, len(NER_LABELS)), ny.view(-1))
+                loss = loss_line + 1.5 * loss_ner
             loss.backward()
             torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
             optimizer.step()
             total_loss += float(loss.item())
 
-        model.eval()
-        line_true, line_pred, ner_true, ner_pred = [], [], [], []
-        with torch.no_grad():
-            for batch in val_loader:
-                l_log, t_log = model(batch["input_ids"].to(device), batch["attention_mask"].to(device))
-                line_true.extend(batch["line_y"].tolist())
-                line_pred.extend(l_log.argmax(dim=-1).cpu().tolist())
-                ny = batch["ner_y"].view(-1).tolist()
-                np_pred = t_log.argmax(dim=-1).cpu().view(-1).tolist()
-                for yt, yp in zip(ny, np_pred, strict=True):
-                    if yt != -100:
-                        ner_true.append(yt)
-                        ner_pred.append(yp)
-
-        line_f1 = round(float(f1_score(line_true, line_pred, average="macro", zero_division=0)), 4)
-        non_o_labels = [i for i in range(1, len(NER_LABELS))]
-        ner_f1 = round(float(f1_score(ner_true, ner_pred, labels=non_o_labels, average="micro", zero_division=0)), 4)
-        combined = round((line_f1 + ner_f1) / 2, 4)
+        line_f1, ner_f1, combined = _evaluate(val_loader)
         epoch_stat = {
             "epoch": epoch,
             "train_loss": round(total_loss / max(len(train_loader), 1), 4),
@@ -168,7 +201,7 @@ def train_parser(
             "combined_f1": combined,
         }
         history.append(epoch_stat)
-        print(json.dumps(epoch_stat))
+        print(json.dumps(epoch_stat), flush=True)
 
         if combined > best_score:
             best_score = combined
@@ -188,7 +221,21 @@ def train_parser(
                 encoding="utf-8",
             )
 
-    return {"best_combined_f1": best_score, "history": history, "checkpoint_dir": str(best_dir)}
+    test_metrics = None
+    if test_loader is not None and (best_dir / "weights.pt").is_file():
+        model.load_state_dict(torch.load(best_dir / "weights.pt", map_location=device, weights_only=True))
+        t_lf1, t_nf1, t_comb = _evaluate(test_loader)
+        test_metrics = {"test_line_macro_f1": t_lf1, "test_ner_micro_f1": t_nf1, "test_combined_f1": t_comb}
+        cfg = json.loads((best_dir / "train_config.json").read_text(encoding="utf-8"))
+        cfg["test_metrics"] = test_metrics
+        (best_dir / "train_config.json").write_text(json.dumps(cfg, indent=2), encoding="utf-8")
+
+    return {
+        "best_combined_f1": best_score,
+        "test_metrics": test_metrics,
+        "history": history,
+        "checkpoint_dir": str(best_dir),
+    }
 
 
 def main() -> None:

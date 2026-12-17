@@ -448,7 +448,14 @@ def decode_bio_spans(
     def flush() -> None:
         nonlocal active_type, span_start, span_end
         if active_type and span_start is not None and span_end is not None and span_end > span_start:
-            fragment = text[span_start:span_end].strip(" ,-|—–:;()•")
+            s_idx, e_idx = span_start, span_end
+            # Snap partial subword boundaries to whole word boundaries so SentencePiece
+            # splits (e.g. "Fast" + "API") never emit truncated fragments.
+            while s_idx > 0 and text[s_idx - 1].isalnum() and text[s_idx].isalnum():
+                s_idx -= 1
+            while e_idx < len(text) and text[e_idx - 1].isalnum() and text[e_idx].isalnum():
+                e_idx += 1
+            fragment = text[s_idx:e_idx].strip(" ,-|—–:;()•")
             if fragment:
                 spans.setdefault(active_type, []).append(fragment)
         active_type = None
@@ -542,7 +549,32 @@ class ONNXCVParser:
         name = base_cv.name
         location = base_cv.location
         summary_parts: list[str] = []
-        extra_skills: list[str] = list(base_cv.skills)
+        non_skill_lines = {
+            line_text.casefold()
+            for line_text, (role, _) in zip(lines, predictions, strict=True)
+            if role in {"EXP_HEADER", "PROJECT_HEADER", "EDU_ENTRY", "HEADER_NAME", "CONTACT", "SECTION_HEADER"}
+        }
+        extra_skills: list[str] = []
+        emitted_skills: set[str] = set()
+
+        def _add_skill(candidate: str) -> None:
+            cleaned = candidate.strip(" -*▪◦.,;:|•")
+            if not cleaned or len(cleaned) > 60:
+                return
+            low = cleaned.casefold()
+            # Filter out rule-based leaks when the neural model knows the whole line is experience/education.
+            if any(
+                low == nsl or re.search(r"(?<!\w)" + re.escape(low) + r"(?!\w)", nsl) for nsl in non_skill_lines
+            ) and not known_skills(cleaned):
+                return
+            key = skill(cleaned) or low
+            if key and key not in emitted_skills:
+                emitted_skills.add(key)
+                extra_skills.append(cleaned[:200])
+
+        for s in base_cv.skills:
+            _add_skill(s)
+
         neural_exp: list[Experience] = []
         neural_edu: list[Education] = []
 
@@ -553,9 +585,10 @@ class ONNXCVParser:
                 location = spans["LOCATION"][0][:200]
             if role == "SUMMARY":
                 summary_parts.append(line_text)
-            for s in spans.get("SKILL", []):
-                if s not in extra_skills:
-                    extra_skills.append(s[:200])
+            if role in {"SKILL_LINE", "EXP_BODY", "SUMMARY"}:
+                for s in spans.get("SKILL", []):
+                    if role == "SKILL_LINE" or known_skills(s):
+                        _add_skill(s)
             if role in {"EXP_HEADER", "PROJECT_HEADER"}:
                 title = (spans.get("TITLE") or [""])[0]
                 company = (spans.get("COMPANY") or [""])[0]

@@ -23,7 +23,7 @@ def export_parser_onnx(checkpoint_dir: Path, output_dir: Path, *, quantize_int8:
     cfg = json.loads((checkpoint_dir / "train_config.json").read_text(encoding="utf-8"))
     DualHeadCVParser = build_dual_head_class()
     model = DualHeadCVParser(cfg["base_model"], len(cfg["line_labels"]), len(cfg["ner_labels"]))
-    model.load_state_dict(torch.load(checkpoint_dir / "weights.pt", map_location="cpu"))
+    model.load_state_dict(torch.load(checkpoint_dir / "weights.pt", map_location="cpu", weights_only=True))
     model.eval()
 
     output_dir.mkdir(parents=True)
@@ -39,21 +39,22 @@ def export_parser_onnx(checkpoint_dir: Path, output_dir: Path, *, quantize_int8:
     dummy_mask = torch.ones((1, max_len), dtype=torch.long)
     fp32_path = output_dir / "parser_fp32.onnx"
 
+    export_kwargs = dict(
+        input_names=["input_ids", "attention_mask"],
+        output_names=["line_logits", "token_logits"],
+        dynamic_axes={
+            "input_ids": {0: "batch", 1: "sequence"},
+            "attention_mask": {0: "batch", 1: "sequence"},
+            "line_logits": {0: "batch"},
+            "token_logits": {0: "batch", 1: "sequence"},
+        },
+        opset_version=17,
+    )
     with torch.no_grad():
-        torch.onnx.export(
-            model,
-            (dummy_ids, dummy_mask),
-            str(fp32_path),
-            input_names=["input_ids", "attention_mask"],
-            output_names=["line_logits", "token_logits"],
-            dynamic_axes={
-                "input_ids": {0: "batch", 1: "sequence"},
-                "attention_mask": {0: "batch", 1: "sequence"},
-                "line_logits": {0: "batch"},
-                "token_logits": {0: "batch", 1: "sequence"},
-            },
-            opset_version=17,
-        )
+        try:
+            torch.onnx.export(model, (dummy_ids, dummy_mask), str(fp32_path), dynamo=False, **export_kwargs)
+        except TypeError:
+            torch.onnx.export(model, (dummy_ids, dummy_mask), str(fp32_path), **export_kwargs)
 
     if quantize_int8:
         model_file = "parser_quantized.onnx"
