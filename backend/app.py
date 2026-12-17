@@ -18,6 +18,7 @@ from .limits import RequestLimits, problem, run_blocking
 from .matching import match
 from .providers import ProviderError, make_parser
 from .refresh import refresh_loop
+from .reranker import ONNXReranker
 from .schemas import CV, MatchRequest, MatchResponse
 from .snapshots import IndexStore
 
@@ -76,6 +77,7 @@ def create_app(
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         app.state.encoder = None
+        app.state.reranker = None
         app.state.index = None
         app.state.parser = None
         refresher = None
@@ -85,6 +87,13 @@ def create_app(
             log.error("Parsing provider initialization failed (%s)", type(exc).__name__)
         try:
             app.state.encoder = await run_blocking(encoder_factory, settings.model_dir, settings.embedding_threads)
+            if (settings.model_dir / "ranker.onnx").is_file():
+                try:
+                    app.state.reranker = await run_blocking(
+                        ONNXReranker, settings.model_dir, settings.embedding_threads
+                    )
+                except Exception as exc:
+                    log.warning("Optional LTR reranker failed to load; using rules-v2 (%s)", type(exc).__name__)
             app.state.index = IndexStore(settings.index_dir, app.state.encoder.spec)
             try:
                 await run_blocking(app.state.index.initialize)
@@ -185,7 +194,7 @@ def create_app(
 
         def calculate():
             with index.read() as snapshot:
-                return match(body, snapshot, encoder, top)
+                return match(body, snapshot, encoder, top, reranker=request.app.state.reranker)
 
         try:
             result = await run_blocking(calculate)
@@ -211,6 +220,7 @@ def create_app(
             "status": "ok" if ready else "degraded",
             "ready": ready,
             "model_loaded": app.state.encoder is not None,
+            "reranker_loaded": app.state.reranker is not None,
             "jobs_indexed": index["jobs_indexed"],
             "snapshot": index,
             "parser_configured": app.state.parser is not None,

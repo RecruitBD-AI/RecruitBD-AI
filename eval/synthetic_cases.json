@@ -1,5 +1,55 @@
 [
-  {"name": "english_backend", "cv": {"summary": "Backend developer building APIs", "skills": ["Python", "Django", "PostgreSQL", "Docker"], "location": "Dhaka"}},
-  {"name": "bangla_teaching", "cv": {"summary": "বাংলা ও ইংরেজি পড়ানোর অভিজ্ঞতা", "skills": ["শিক্ষাদান", "কম্পিউটার"], "location": "ঢাকা"}},
-  {"name": "fresh_graduate", "cv": {"skills": ["JavaScript", "React"], "experience": [{"type": "project", "title": "Portfolio website", "tech": ["React"]}], "education": [{"degree": "BSc Computer Science"}]}}
+  {
+    "name": "english_backend",
+    "language": "en",
+    "cv": {
+      "summary": "Backend developer building Python APIs and microservices",
+      "skills": ["Python", "Django", "FastAPI", "PostgreSQL", "Docker"],
+      "experience": [{"type": "job", "title": "Backend Engineer", "company": "Tech BD", "start_date": "2022-01", "end_date": "Present", "tech": ["Python", "FastAPI"]}],
+      "education": [{"degree": "BSc Computer Science"}],
+      "location": "Dhaka"
+    }
+  },
+  {
+    "name": "bangla_teaching",
+    "language": "bn",
+    "cv": {
+      "summary": "বাংলা ও ইংরেজি পড়ানোর অভিজ্ঞতা",
+      "skills": ["শিক্ষাদান", "কম্পিউটার", "এক্সেল"],
+      "education": [{"degree": "মাস্টার্স"}],
+      "location": "ঢাকা"
+    }
+  },
+  {
+    "name": "fresh_graduate_frontend",
+    "language": "en",
+    "cv": {
+      "skills": ["JavaScript", "TypeScript", "React", "Git"],
+      "experience": [{"type": "project", "title": "Portfolio website", "tech": ["React", "TypeScript"]}],
+      "education": [{"degree": "BSc Computer Science"}],
+      "location": "Chattogram"
+    }
+  },
+  {
+    "name": "rmg_merchandiser",
+    "language": "en",
+    "cv": {
+      "summary": "Experienced knit garments merchandiser handling European buyers and costing",
+      "skills": ["Garments Merchandising", "Knit Merchandising", "Fabric Sourcing", "TNA", "Excel"],
+      "experience": [{"type": "job", "title": "Senior Merchandiser", "company": "Apparel Ltd", "start_date": "2020-03", "end_date": "Present"}],
+      "education": [{"degree": "BSc Textile Engineering"}],
+      "location": "Gazipur"
+    }
+  },
+  {
+    "name": "bangla_accounts_finance",
+    "language": "bn",
+    "cv": {
+      "summary": "হিসাবরক্ষণ, ভ্যাট, ট্যাক্স এবং ট্যালি সফটওয়্যার পরিচালনায় অভিজ্ঞ",
+      "skills": ["হিসাবরক্ষণ", "এক্সেল", "Tally", "VAT and Tax"],
+      "experience": [{"type": "job", "title": "Accounts Executive", "company": "Trading Corp", "start_date": "2021-01", "end_date": "Present"}],
+      "education": [{"degree": "MBA Accounting"}],
+      "location": "চট্টগ্রাম"
+    }
+  }
 ]

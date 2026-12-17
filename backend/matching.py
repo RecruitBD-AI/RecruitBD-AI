@@ -5,6 +5,7 @@ import math
 import numpy as np
 
 from .encoding import Encoder, cv_text
+from .features import extract_features
 from .normalization import (
     bd_today,
     degree_fields,
@@ -193,7 +194,14 @@ def rank_job(cv: CV, job: Job, semantic: float, lexical: float, today: date) -> 
     )
 
 
-def match(request: MatchRequest, snapshot, encoder: Encoder, top: int = 10, today: date | None = None) -> MatchResponse:
+def match(
+    request: MatchRequest,
+    snapshot,
+    encoder: Encoder,
+    top: int = 10,
+    today: date | None = None,
+    reranker=None,
+) -> MatchResponse:
     today = today or bd_today()
     cv, preferences = request.cv, request.preferences
     if not (
@@ -210,6 +218,7 @@ def match(request: MatchRequest, snapshot, encoder: Encoder, top: int = 10, toda
         warnings.append("Some requested locations could not be resolved; location filtering was skipped.")
     results = []
     candidate_count = 0
+    score_version = "rules-v2"
     if len(indices):
         vector, truncated = encoder.encode(cv_text(cv))
         if vector.shape != (encoder.spec.dimension,):
@@ -224,8 +233,11 @@ def match(request: MatchRequest, snapshot, encoder: Encoder, top: int = 10, toda
         # Rank each retrieval signal separately; their union protects lexical-only candidates.
         semantic_ids = indices[np.argsort(-semantic[indices], kind="stable")[:count]]
         lexical_ids = indices[np.argsort(-lexical[indices], kind="stable")[:count]]
+        semantic_rank_map = {int(idx): rank for rank, idx in enumerate(semantic_ids.tolist(), start=1)}
+        lexical_rank_map = {int(idx): rank for rank, idx in enumerate(lexical_ids.tolist(), start=1)}
         candidates = sorted(set(semantic_ids.tolist()) | set(lexical_ids.tolist()))
         candidate_count = len(candidates)
+        kept_indices = []
         for i in candidates:
             result = rank_job(cv, snapshot.jobs[i], float(semantic[i]), float(lexical[i]), today)
             if preferences.minimum_salary is not None and snapshot.jobs[i].salary_max is None:
@@ -238,6 +250,27 @@ def match(request: MatchRequest, snapshot, encoder: Encoder, top: int = 10, toda
                 result.uncertainties.append("Requested location could not be verified for this listing.")
             if not preferences.exclude_confirmed_requirement_gaps or not result.requirement_gaps:
                 results.append(result)
+                kept_indices.append(i)
+        if reranker is not None and results:
+            default_rank = count + 1
+            matrix = np.vstack(
+                [
+                    extract_features(
+                        cv,
+                        snapshot.jobs[idx],
+                        semantic=float(semantic[idx]),
+                        lexical=float(lexical[idx]),
+                        semantic_rank=semantic_rank_map.get(idx, default_rank),
+                        lexical_rank=lexical_rank_map.get(idx, default_rank),
+                        today=today,
+                    )
+                    for idx in kept_indices
+                ]
+            )
+            ltr_scores = reranker.score_batch(matrix)
+            for res, score in zip(results, ltr_scores, strict=True):
+                res.final_score = round(float(score), 2)
+            score_version = "ltr-v2"
         results.sort(key=lambda r: (-r.final_score, r.job_id))
     return MatchResponse(
         matches=results[:top],
@@ -245,5 +278,6 @@ def match(request: MatchRequest, snapshot, encoder: Encoder, top: int = 10, toda
         total_eligible=len(indices),
         candidates_ranked=candidate_count,
         snapshot_version=snapshot.manifest.build_id,
+        score_version=score_version,
         warnings=warnings,
     )

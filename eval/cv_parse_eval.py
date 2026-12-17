@@ -1,0 +1,97 @@
+"""Evaluate CV parser schema validity, skill/education F1, and prompt-injection resistance."""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import json
+from pathlib import Path
+
+from backend.config import Settings
+from backend.normalization import skill_set
+from backend.providers import ProviderError, make_parser
+from backend.schemas import CV
+
+
+def set_f1(predicted: set[str], expected: set[str]) -> tuple[float, float, float]:
+    if not predicted and not expected:
+        return 1.0, 1.0, 1.0
+    if not predicted or not expected:
+        return 0.0, 0.0, 0.0
+    hits = len(predicted & expected)
+    precision = hits / len(predicted)
+    recall = hits / len(expected)
+    f1 = (2 * precision * recall / (precision + recall)) if (precision + recall) else 0.0
+    return round(precision, 4), round(recall, 4), round(f1, 4)
+
+
+def score_parsed_cv(predicted: CV, fixture: dict) -> dict:
+    expected_skills = skill_set(fixture.get("expected_skills", []))
+    predicted_skills = skill_set(predicted.skills)
+    for entry in predicted.experience:
+        predicted_skills |= skill_set(entry.tech)
+    precision, recall, f1 = set_f1(predicted_skills, expected_skills)
+    forbidden = skill_set(fixture.get("forbidden_skills", []))
+    hallucinated = sorted(predicted_skills & forbidden)
+    min_exp = int(fixture.get("min_experience_count", 0))
+    min_edu = int(fixture.get("min_education_count", 0))
+    return {
+        "name": fixture["name"],
+        "language": fixture.get("language", "en"),
+        "schema_valid": True,
+        "skill_precision": precision,
+        "skill_recall": recall,
+        "skill_f1": f1,
+        "hallucinated_skills": hallucinated,
+        "hallucination_free": len(hallucinated) == 0,
+        "experience_count_ok": len(predicted.experience) >= min_exp,
+        "education_count_ok": len(predicted.education) >= min_edu,
+    }
+
+
+async def evaluate_fixtures(fixtures_path: Path, settings: Settings) -> dict:
+    fixtures = json.loads(fixtures_path.read_text(encoding="utf-8"))
+    parser = make_parser(settings)
+    results = []
+    try:
+        for fixture in fixtures:
+            try:
+                cv = await parser.parse(fixture["raw_text"])
+                results.append(score_parsed_cv(cv, fixture))
+            except ProviderError as exc:
+                results.append(
+                    {
+                        "name": fixture["name"],
+                        "language": fixture.get("language", "en"),
+                        "schema_valid": False,
+                        "error": exc.code,
+                        "skill_f1": 0.0,
+                        "hallucination_free": False,
+                    }
+                )
+    finally:
+        await parser.close()
+    total = max(len(results), 1)
+    return {
+        "provider": settings.parser_provider,
+        "fixtures_count": len(results),
+        "schema_pass_rate": round(sum(r["schema_valid"] for r in results) / total, 4),
+        "mean_skill_f1": round(sum(r.get("skill_f1", 0.0) for r in results) / total, 4),
+        "hallucination_free_rate": round(sum(r.get("hallucination_free", False) for r in results) / total, 4),
+        "cases": results,
+    }
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Evaluate CV parser accuracy and prompt-injection safety.")
+    parser.add_argument("--fixtures", type=Path, default=Path("eval/cv_fixtures/fixtures.json"))
+    parser.add_argument("--output", type=Path, default=Path("work/cv_parse_eval.json"))
+    args = parser.parse_args()
+    report = asyncio.run(evaluate_fixtures(args.fixtures, Settings()))
+    args.output.parent.mkdir(parents=True, exist_ok=True)
+    args.output.write_text(json.dumps(report, indent=2), encoding="utf-8")
+    print(json.dumps(report, indent=2))
+
+
+if __name__ == "__main__":
+    main()

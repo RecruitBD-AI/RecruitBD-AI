@@ -75,15 +75,17 @@ class ONNXEncoder:
         self.tokenizer.no_truncation()
         self.tokenizer.no_padding()
 
-    def encode(self, text: str) -> tuple[np.ndarray, bool]:
+    def encode(self, text: str, *, is_query: bool = True) -> tuple[np.ndarray, bool]:
+        prefix = self.spec.query_prefix if is_query else self.spec.passage_prefix
         ids = self.tokenizer.encode(text, add_special_tokens=False).ids
         window = self.spec.token_window
         limit = window * self.spec.max_chunks
-        chunks = [self.tokenizer.decode(ids[i : i + window]) for i in range(0, min(len(ids), limit), window)]
+        chunks = [prefix + self.tokenizer.decode(ids[i : i + window]) for i in range(0, min(len(ids), limit), window)]
         if not chunks:
             raise ValueError("No semantic text to embed")
         vectors = []
-        self.tokenizer.enable_truncation(max_length=128)
+        max_len = min(512, max(128, window + 32))
+        self.tokenizer.enable_truncation(max_length=max_len)
         try:
             for chunk in chunks:
                 encoded = self.tokenizer.encode(chunk)

@@ -70,15 +70,19 @@ class Job(Schema):
     education_requirements: Text = ""
     workplace: Literal["remote", "office", "hybrid", "unknown"] = "unknown"
     nature: Short = ""
+    sector: Short = ""
+    seniority: Literal["intern", "junior", "mid", "senior", "lead", "unknown"] = "unknown"
 
 
 class EncoderSpec(Schema):
     model_name: str
     fingerprint: str
     dimension: int = Field(ge=1, le=2048)
-    text_version: Literal["structured-v1"] = "structured-v1"
-    token_window: int = Field(default=96, ge=8, le=128)
+    text_version: Literal["structured-v1", "structured-v2"] = "structured-v1"
+    token_window: int = Field(default=96, ge=8, le=512)
     max_chunks: int = Field(default=8, ge=1, le=16)
+    query_prefix: Short = ""
+    passage_prefix: Short = ""
 
 
 class FileDigest(Schema):

@@ -10,6 +10,7 @@ import zipfile
 import numpy as np
 
 from .encoding import Encoder, ONNXEncoder, file_sha256, job_text
+from .job_extractor import StudentJobExtractor, extract_job_enrichment
 from .normalization import (
     degree_fields,
     known_skills,
@@ -23,7 +24,7 @@ from .schemas import FileDigest, Job, Manifest
 from .snapshots import load_snapshot
 
 
-def normalize_rows(rows: list[dict], today: date) -> tuple[list[Job], dict]:
+def normalize_rows(rows: list[dict], today: date, student: StudentJobExtractor | None = None) -> tuple[list[Job], dict]:
     stats = {
         "input_rows": len(rows),
         "duplicates": 0,
@@ -55,6 +56,14 @@ def normalize_rows(rows: list[dict], today: date) -> tuple[list[Job], dict]:
         skills = known_skills(description + "\n" + additional)
         skills |= known_skills(row.get("skills_required", "") or "")
         skills |= {s for s in split_skills(row.get("skills_required", "") or "") if len(s) <= 60}
+        full_description = (description + "\n" + additional).strip()[:2000]
+        skills, sector, seniority = extract_job_enrichment(
+            title=row["job_title"][:200],
+            description=full_description,
+            skills=skills,
+            required_years=years,
+            student=student,
+        )
         workplace_text = (row.get("job_workplace", "") or "").casefold()
         remote = "home" in workplace_text or "remote" in workplace_text
         office = "office" in workplace_text
@@ -83,7 +92,7 @@ def normalize_rows(rows: list[dict], today: date) -> tuple[list[Job], dict]:
             salary_min=salary_min,
             salary_max=salary_max,
             deadline=deadline,
-            description=(description + "\n" + additional).strip()[:2000],
+            description=full_description,
             skills=sorted(skills)[:100],
             required_years=years,
             degree_level=required_degree(education),
@@ -91,6 +100,8 @@ def normalize_rows(rows: list[dict], today: date) -> tuple[list[Job], dict]:
             education_requirements=education[:2000],
             workplace=workplace,
             nature=(row.get("job_nature", "") or "")[:200],
+            sector=sector[:200],
+            seniority=seniority,
         )
         jobs[job_id] = job
         stats["unknown_experience"] += years is None
@@ -111,7 +122,10 @@ def build_snapshot(jobs: list[Job], encoder: Encoder, output: Path, build_id: st
     )
     truncated = 0
     for i, job in enumerate(jobs):
-        vector, limited = encoder.encode(job_text(job))
+        if encoder.spec.passage_prefix:
+            vector, limited = encoder.encode(job_text(job), is_query=False)
+        else:
+            vector, limited = encoder.encode(job_text(job))
         array[i] = vector
         truncated += limited
     array.flush()
@@ -143,12 +157,14 @@ def main() -> None:
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--archive", type=Path, required=True)
     parser.add_argument("--build-id", required=True)
+    parser.add_argument("--student-model", type=Path, default=None, help="Optional distilled student_extractor.json")
     args = parser.parse_args()
     with args.csv.open(encoding="utf-8", newline="") as f:
         rows = list(csv.DictReader(f))
     from .normalization import bd_today
 
-    jobs, stats = normalize_rows(rows, bd_today())
+    student = StudentJobExtractor(args.student_model) if args.student_model and args.student_model.is_file() else None
+    jobs, stats = normalize_rows(rows, bd_today(), student=student)
     print(json.dumps(stats))
     if stats["invalid"] > max(5, len(rows) * 0.02):
         raise ValueError("Too many invalid source rows; investigate before publishing")
