@@ -64,8 +64,9 @@ class RequestLimits:
 
     def __init__(self, app, settings):
         self.app, self.settings = app, settings
+        parse_slots = 2 if getattr(settings, "parser_provider", "local") == "local" else 1
         self.slots = {
-            "/parse-cv": asyncio.Semaphore(1),
+            "/parse-cv": asyncio.Semaphore(parse_slots),
             "/match-jobs": asyncio.Semaphore(1),
             "/advise-match": asyncio.Semaphore(2),
         }

@@ -19,9 +19,13 @@ class Settings(BaseSettings):
         hide_input_in_errors=True,
     )
 
-    parser_provider: Literal["gemini", "ollama"] = Field(
-        default="gemini", validation_alias=AliasChoices("CV_PARSER_PROVIDER", "PARSER_PROVIDER")
+    parser_provider: Literal["local", "hybrid", "gemini", "ollama"] = Field(
+        default="local", validation_alias=AliasChoices("CV_PARSER_PROVIDER", "PARSER_PROVIDER")
     )
+    advisor_provider: Literal["local", "gemini", "ollama"] = Field(default="local", validation_alias="ADVISOR_PROVIDER")
+    parser_model_dir: Path = Path("backend/models/parser")
+    hybrid_confidence_threshold: float = Field(default=0.55, ge=0.0, le=1.0)
+    enable_local_ocr: bool = True
     google_api_key: SecretStr = Field(default=SecretStr(""), repr=False)
     gemini_model: str = Field(default="gemini-2.5-flash", min_length=1)
     ollama_url: str = "http://127.0.0.1:11434"
@@ -56,7 +60,7 @@ class Settings(BaseSettings):
         validation_alias=AliasChoices("SUPABASE_PUBLISHABLE_KEY", "SUPABASE_ANON_KEY"),
     )
 
-    @field_validator("parser_provider", mode="before")
+    @field_validator("parser_provider", "advisor_provider", mode="before")
     @classmethod
     def normalize_provider(cls, value):
         return value.strip().lower() if isinstance(value, str) else value

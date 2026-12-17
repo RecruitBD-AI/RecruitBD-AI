@@ -6,6 +6,8 @@ import httpx
 from pydantic import BaseModel, ValidationError
 
 from .config import Settings
+from .limits import run_blocking
+from .local_parser import LocalCVParserEngine
 from .schemas import CV
 
 log = logging.getLogger(__name__)
@@ -164,5 +166,80 @@ class OllamaParser:
         await self.client.aclose()
 
 
+class LocalParser:
+    """Zero-API-cost local CV parser (RuleBasedCVParser + optional dual-head INT8 ONNX model)."""
+
+    supports_vision = False
+
+    def __init__(self, settings: Settings):
+        self.engine = LocalCVParserEngine(settings.parser_model_dir, threads=settings.embedding_threads)
+
+    @property
+    def mode(self) -> str:
+        return self.engine.mode
+
+    async def parse(self, text: str) -> CV:
+        cv, _ = await run_blocking(self.engine.parse_with_confidence, text)
+        return cv
+
+    async def parse_document(self, data: bytes, mime_type: str) -> CV:
+        raise ProviderError(
+            "VISION_UNSUPPORTED",
+            "Scanned PDFs and image CVs need rapidocr-onnxruntime installed or CV_PARSER_PROVIDER=hybrid/gemini.",
+            422,
+        )
+
+    async def close(self) -> None:
+        return None
+
+
+class HybridParser:
+    """Runs LocalCVParser first; escalates to Gemini/Ollama only on low confidence or vision docs."""
+
+    def __init__(self, settings: Settings):
+        self.settings = settings
+        self.local = LocalCVParserEngine(settings.parser_model_dir, threads=settings.embedding_threads)
+        self.fallback: Parser | None = None
+        if settings.google_api_key.get_secret_value().strip():
+            self.fallback = GeminiParser(settings)
+        elif settings.ollama_url.strip():
+            self.fallback = OllamaParser(settings)
+
+    @property
+    def supports_vision(self) -> bool:
+        return bool(self.fallback and self.fallback.supports_vision)
+
+    @property
+    def mode(self) -> str:
+        return f"hybrid({self.local.mode})"
+
+    async def parse(self, text: str) -> CV:
+        cv, confidence = await run_blocking(self.local.parse_with_confidence, text)
+        if confidence >= self.settings.hybrid_confidence_threshold or self.fallback is None:
+            return cv
+        try:
+            return await self.fallback.parse(text)
+        except ProviderError:
+            log.warning("Hybrid fallback failed; returning local CV parse (confidence=%.2f)", confidence)
+            return cv
+
+    async def parse_document(self, data: bytes, mime_type: str) -> CV:
+        if self.fallback is None:
+            raise ProviderError(
+                "VISION_UNSUPPORTED",
+                "No fallback vision provider configured for scanned/image CVs.",
+                422,
+            )
+        return await self.fallback.parse_document(data, mime_type)
+
+    async def close(self) -> None:
+        if self.fallback is not None:
+            await self.fallback.close()
+
+
 def make_parser(settings: Settings) -> Parser:
+    if settings.parser_provider == "local":
+        return LocalParser(settings)
+    if settings.parser_provider == "hybrid":
+        return HybridParser(settings)
     return GeminiParser(settings) if settings.parser_provider == "gemini" else OllamaParser(settings)

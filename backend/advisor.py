@@ -214,5 +214,95 @@ class OllamaAdvisor(CachedAdvisorBase):
         await self.client.aclose()
 
 
+class LocalAdvisor:
+    """Zero-API-cost deterministic EN/BN career advisor grounded directly in CV & match breakdown."""
+
+    mode = "local"
+
+    async def advise(
+        self, cv: CV, job: Job, match_summary: Match, *, language: Literal["en", "bn"], snapshot_version: str
+    ) -> MatchAdvice:
+        matched = match_summary.matched_skills[:8]
+        missing = match_summary.missing_skills[:6]
+        score = round(match_summary.final_score)
+        gaps = match_summary.requirement_gaps
+
+        if language == "bn":
+            fit_summary = (
+                f"{job.job_title} ({job.company or 'অনির্দিষ্ট কোম্পানি'}) পদের সাথে আপনার প্রোফাইলের আনুমানিক সামঞ্জস্য {score}%।"
+            )
+            if matched:
+                fit_summary += f" আপনার {', '.join(matched[:4])} দক্ষতা এই পদের চাহিদার সাথে সরাসরি মিলেছে।"
+            if missing:
+                fit_summary += f" প্রোফাইলে {', '.join(missing[:3])} এর উল্লেখ পাওয়া যায়নি।"
+            strengths = [f"{s} দক্ষতার প্রমাণ প্রোফাইলে রয়েছে" for s in matched] or [
+                "পদটির সাথে সাধারণ কাজের পটভূমির সামঞ্জস্য রয়েছে"
+            ]
+            cv_improvements = []
+            if gaps:
+                cv_improvements.append(f"চাহিদা ঘাটতি পর্যালোচনা করুন: {gaps[0]}")
+            if any(not e.start_date for e in cv.experience if e.type != "project"):
+                cv_improvements.append("অভিজ্ঞতার শুরু ও শেষের তারিখ (YYYY-MM) যোগ করলে অভিজ্ঞতা স্কোর আরও সঠিক হবে।")
+            if not cv.summary.strip():
+                cv_improvements.append("২–৩ লাইনের একটি স্পষ্ট প্রফেশনাল সারসংক্ষেপ যোগ করুন।")
+            if not cv_improvements:
+                cv_improvements.append("সাম্প্রতিক কাজের ফলাফল সংখ্যাগত উদাহরণসহ (যেমন সময়/মান উন্নয়ন) তুলে ধরুন।")
+            skill_roadmap = [f"{s} দক্ষতায় হাতে-কলমে প্রজেক্ট বা অনুশীলন যুক্ত করুন" for s in missing] or [
+                "আবেদনের আগে মূল চাকরির বিবরণ ও দায়িত্বগুলো ভালোভাবে মিলিয়ে নিন।"
+            ]
+            disclaimer = "লোকাল বিশ্লেষণ: এটি আপনার প্রোফাইল ও বিজ্ঞপ্তির তথ্যের ভিত্তিতে তৈরি; অসত্য দক্ষতা যোগ করবেন না।"
+        else:
+            fit_summary = (
+                f"Your profile shows {score}% relative fit for {job.job_title} at {job.company or 'this employer'}."
+            )
+            if matched:
+                fit_summary += f" Direct skill alignment includes {', '.join(matched[:4])}."
+            if missing:
+                fit_summary += f" No CV evidence was found yet for {', '.join(missing[:3])}."
+            strengths = [f"Verified CV evidence for {s}" for s in matched] or [
+                "Relevant semantic and keyword overlap with the listing"
+            ]
+            cv_improvements = []
+            if gaps:
+                cv_improvements.append(f"Address requirement gap transparently in your cover note: {gaps[0]}")
+            if any(not e.start_date for e in cv.experience if e.type != "project"):
+                cv_improvements.append(
+                    "Add explicit start_date and end_date (YYYY-MM) to employment entries so experience fit is scored accurately."
+                )
+            if any(not e.description.strip() for e in cv.experience):
+                cv_improvements.append(
+                    "Add concise bullet points describing concrete deliverables and tools used under each role."
+                )
+            if not cv.summary.strip():
+                cv_improvements.append(
+                    "Add a 2-3 sentence summary highlighting your target role, core tools, and domain experience."
+                )
+            if not cv_improvements:
+                cv_improvements.append(
+                    "Quantify outcomes (latency, scale, revenue, or delivery speed) on your most relevant experience bullets."
+                )
+            skill_roadmap = [f"Build a small verifiable project or certification covering {s}" for s in missing] or [
+                "Review the full job description and tailor your top summary bullets before applying."
+            ]
+            disclaimer = (
+                "Local grounded advice derived from your profile and match breakdown; never add unverified skills."
+            )
+
+        return MatchAdvice(
+            job_id=job.job_id,
+            language=language,
+            fit_summary=fit_summary[:2000],
+            strengths=[s[:200] for s in strengths[:8]],
+            cv_improvements=[c[:2000] for c in cv_improvements[:6]],
+            skill_roadmap=[r[:2000] for r in skill_roadmap[:6]],
+            disclaimer=disclaimer[:200],
+        )
+
+    async def close(self) -> None:
+        return None
+
+
 def make_advisor(settings: Settings) -> Advisor:
-    return GeminiAdvisor(settings) if settings.parser_provider == "gemini" else OllamaAdvisor(settings)
+    if settings.advisor_provider == "local":
+        return LocalAdvisor()
+    return GeminiAdvisor(settings) if settings.advisor_provider == "gemini" else OllamaAdvisor(settings)

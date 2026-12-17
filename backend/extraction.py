@@ -1,9 +1,14 @@
-"""Bounded text extraction. The API runs this module in a disposable process."""
+"""Bounded text extraction with 2-column PDF recovery and optional local ONNX OCR.
+
+The API runs this module in a disposable subprocess so document parsers and OCR
+buffers are reclaimed immediately after each upload.
+"""
 
 import argparse
+import importlib.util
 import json
-import zipfile
 from pathlib import Path
+import zipfile
 
 IMAGE_MIMES = {
     "png": "image/png",
@@ -20,6 +25,10 @@ class DocumentError(ValueError):
 
 class ScannedDocumentError(DocumentError):
     """Raised when a valid PDF/image has no or sparse extractable text and needs vision/OCR."""
+
+
+def local_ocr_available() -> bool:
+    return importlib.util.find_spec("rapidocr_onnxruntime") is not None
 
 
 def inspect_document(path: Path, extension: str) -> None:
@@ -54,9 +63,131 @@ def inspect_document(path: Path, extension: str) -> None:
         raise DocumentError("Only PDF, DOCX, PNG, JPG, and WebP files are supported.")
 
 
-def extract_text(path: Path, extension: str, max_pages: int, max_chars: int) -> str:
+def _group_words_into_lines(words: list[dict], y_tolerance: float = 3.0) -> list[str]:
+    if not words:
+        return []
+    ordered = sorted(words, key=lambda w: (round(float(w["top"]) / y_tolerance), float(w["x0"])))
+    lines: list[list[dict]] = []
+    for word in ordered:
+        top = float(word["top"])
+        if not lines or abs(top - float(lines[-1][0]["top"])) > y_tolerance:
+            lines.append([word])
+        else:
+            lines[-1].append(word)
+    result = []
+    for group in lines:
+        group.sort(key=lambda w: float(w["x0"]))
+        line_text = " ".join(str(w.get("text", "")).strip() for w in group if str(w.get("text", "")).strip())
+        if line_text:
+            result.append(line_text)
+    return result
+
+
+def extract_pdf_page_layout_text(page) -> str:
+    """Reconstruct natural reading order for 1-column and 2-column resume PDFs."""
+    try:
+        words = page.extract_words(keep_blank_chars=False, use_text_flow=False)
+    except Exception:
+        return page.extract_text() or ""
+    if not words:
+        return page.extract_text() or ""
+
+    page_width = float(getattr(page, "width", 0.0) or 0.0)
+    if page_width <= 0 or len(words) < 12:
+        return "\n".join(_group_words_into_lines(words))
+
+    # Detect a clean two-column gutter near the center of the page (30%..65% width).
+    gutter_candidates = [page_width * ratio for ratio in (0.35, 0.40, 0.45, 0.50, 0.55, 0.60)]
+    best_gutter = None
+    best_score = 0
+    for gx in gutter_candidates:
+        crossing = [w for w in words if float(w["x0"]) < gx - 4 and float(w["x1"]) > gx + 4]
+        left = [w for w in words if float(w["x1"]) <= gx + 4]
+        right = [w for w in words if float(w["x0"]) >= gx - 4]
+        # Allow a full-width name/header banner at the very top (top < 18% of page height).
+        page_height = float(getattr(page, "height", 800.0) or 800.0)
+        body_crossing = [w for w in crossing if float(w["top"]) > page_height * 0.18]
+        if len(body_crossing) <= max(2, int(len(words) * 0.04)) and len(left) >= 6 and len(right) >= 6:
+            score = min(len(left), len(right))
+            if score > best_score:
+                best_score = score
+                best_gutter = gx
+
+    if best_gutter is None:
+        return "\n".join(_group_words_into_lines(words))
+
+    page_height = float(getattr(page, "height", 800.0) or 800.0)
+    banner_cutoff = page_height * 0.18
+    banner = [w for w in words if float(w["top"]) <= banner_cutoff]
+    body = [w for w in words if float(w["top"]) > banner_cutoff]
+    left_col = [w for w in body if (float(w["x0"]) + float(w["x1"])) / 2 < best_gutter]
+    right_col = [w for w in body if (float(w["x0"]) + float(w["x1"])) / 2 >= best_gutter]
+    lines = _group_words_into_lines(banner) + _group_words_into_lines(left_col) + _group_words_into_lines(right_col)
+    return "\n".join(lines)
+
+
+def _run_local_ocr(path: Path, extension: str, max_pages: int, max_chars: int) -> str | None:
+    """Run optional CPU ONNX RapidOCR on scanned PDFs or image CVs."""
+    if not local_ocr_available():
+        return None
+    from rapidocr_onnxruntime import RapidOCR
+
+    engine = RapidOCR()
+    parts: list[str] = []
+    total = 0
+
+    def add_line(text: str) -> None:
+        nonlocal total
+        text = text.strip()
+        if not text:
+            return
+        total += len(text) + 1
+        if total > max_chars:
+            raise DocumentError("The document contains too much text; upload a shorter CV.")
+        parts.append(text)
+
+    if extension in IMAGE_MIMES:
+        result, _ = engine(str(path))
+        for item in result or []:
+            if len(item) >= 2 and isinstance(item[1], str):
+                add_line(item[1])
+    elif extension == "pdf":
+        import numpy as np
+        import pypdfium2 as pdfium
+
+        pdf = pdfium.PdfDocument(str(path))
+        try:
+            if len(pdf) > max_pages:
+                raise DocumentError("The document has too many pages.")
+            for page_idx in range(len(pdf)):
+                page = pdf[page_idx]
+                bitmap = page.render(scale=150 / 72)
+                pil_img = bitmap.to_pil()
+                result, _ = engine(np.asarray(pil_img))
+                for item in result or []:
+                    if len(item) >= 2 and isinstance(item[1], str):
+                        add_line(item[1])
+        finally:
+            pdf.close()
+
+    text = "\n".join(dict.fromkeys(parts))
+    return text if len(text) >= 40 else None
+
+
+def extract_text(
+    path: Path,
+    extension: str,
+    max_pages: int,
+    max_chars: int,
+    *,
+    enable_local_ocr: bool = False,
+) -> str:
     inspect_document(path, extension)
     if extension in IMAGE_MIMES:
+        if enable_local_ocr:
+            ocr_text = _run_local_ocr(path, extension, max_pages, max_chars)
+            if ocr_text:
+                return ocr_text
         raise ScannedDocumentError("Image CVs require vision parsing or OCR.")
     parts = []
     total = 0
@@ -82,11 +213,16 @@ def extract_text(path: Path, extension: str, max_pages: int, max_chars: int) -> 
             for page in document.pages:
                 if page.images:
                     has_images = True
-                add(page.extract_text() or "")
+                add(extract_pdf_page_layout_text(page))
         text = "\n".join(dict.fromkeys(parts))
-        if not text:
-            raise ScannedDocumentError("No text was found. A scanned CV needs OCR before uploading.")
-        if has_images and len(text) / max(page_count, 1) < 80:
+        needs_ocr = (not text) or (has_images and len(text) / max(page_count, 1) < 80)
+        if needs_ocr:
+            if enable_local_ocr:
+                ocr_text = _run_local_ocr(path, extension, max_pages, max_chars)
+                if ocr_text:
+                    return ocr_text
+            if not text:
+                raise ScannedDocumentError("No text was found. A scanned CV needs OCR before uploading.")
             raise ScannedDocumentError("Scanned or image-based PDF detected; vision parsing or OCR is required.")
         return text
     else:
@@ -124,9 +260,16 @@ def main() -> int:
     parser.add_argument("extension", choices=list(SUPPORTED_EXTENSIONS))
     parser.add_argument("--max-pages", type=int, default=20)
     parser.add_argument("--max-chars", type=int, default=30_000)
+    parser.add_argument("--enable-local-ocr", action="store_true")
     args = parser.parse_args()
     try:
-        text = extract_text(args.path, args.extension, args.max_pages, args.max_chars)
+        text = extract_text(
+            args.path,
+            args.extension,
+            args.max_pages,
+            args.max_chars,
+            enable_local_ocr=args.enable_local_ocr,
+        )
         # ASCII JSON framing is portable across Windows pipe encodings. json.loads
         # restores the original Bangla/Unicode text in the parent process.
         print(json.dumps({"text": text}))

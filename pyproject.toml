@@ -31,6 +31,7 @@ build-backend = "uv_build"
 [dependency-groups]
 dev = ["pytest>=9.0.3,<10", "ruff>=0.15.12,<0.16", "psutil>=7,<8"]
 index = ["beautifulsoup4>=4.13,<5", "huggingface-hub>=0.34,<2", "fastembed>=0.8.0,<0.9"]
+ocr = ["rapidocr-onnxruntime>=1.4,<2"]
 ml = [
     "lightgbm>=4.6,<5",
     "scikit-learn>=1.6,<2",

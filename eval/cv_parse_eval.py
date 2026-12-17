@@ -6,6 +6,8 @@ import argparse
 import asyncio
 import json
 from pathlib import Path
+import statistics
+import time
 
 from backend.config import Settings
 from backend.normalization import skill_set
@@ -53,12 +55,20 @@ async def evaluate_fixtures(fixtures_path: Path, settings: Settings) -> dict:
     fixtures = json.loads(fixtures_path.read_text(encoding="utf-8"))
     parser = make_parser(settings)
     results = []
+    latencies_ms = []
     try:
         for fixture in fixtures:
+            start = time.perf_counter()
             try:
                 cv = await parser.parse(fixture["raw_text"])
-                results.append(score_parsed_cv(cv, fixture))
+                elapsed_ms = round((time.perf_counter() - start) * 1000, 2)
+                latencies_ms.append(elapsed_ms)
+                scored = score_parsed_cv(cv, fixture)
+                scored["parse_ms"] = elapsed_ms
+                results.append(scored)
             except ProviderError as exc:
+                elapsed_ms = round((time.perf_counter() - start) * 1000, 2)
+                latencies_ms.append(elapsed_ms)
                 results.append(
                     {
                         "name": fixture["name"],
@@ -67,6 +77,7 @@ async def evaluate_fixtures(fixtures_path: Path, settings: Settings) -> dict:
                         "error": exc.code,
                         "skill_f1": 0.0,
                         "hallucination_free": False,
+                        "parse_ms": elapsed_ms,
                     }
                 )
     finally:
@@ -74,10 +85,12 @@ async def evaluate_fixtures(fixtures_path: Path, settings: Settings) -> dict:
     total = max(len(results), 1)
     return {
         "provider": settings.parser_provider,
+        "parser_mode": getattr(parser, "mode", settings.parser_provider),
         "fixtures_count": len(results),
         "schema_pass_rate": round(sum(r["schema_valid"] for r in results) / total, 4),
         "mean_skill_f1": round(sum(r.get("skill_f1", 0.0) for r in results) / total, 4),
         "hallucination_free_rate": round(sum(r.get("hallucination_free", False) for r in results) / total, 4),
+        "p50_parse_ms": round(statistics.median(latencies_ms), 2) if latencies_ms else 0.0,
         "cases": results,
     }
 
@@ -85,9 +98,11 @@ async def evaluate_fixtures(fixtures_path: Path, settings: Settings) -> dict:
 def main() -> None:
     parser = argparse.ArgumentParser(description="Evaluate CV parser accuracy and prompt-injection safety.")
     parser.add_argument("--fixtures", type=Path, default=Path("eval/cv_fixtures/fixtures.json"))
+    parser.add_argument("--provider", choices=("local", "hybrid", "gemini", "ollama"), default=None)
     parser.add_argument("--output", type=Path, default=Path("work/cv_parse_eval.json"))
     args = parser.parse_args()
-    report = asyncio.run(evaluate_fixtures(args.fixtures, Settings()))
+    settings = Settings(parser_provider=args.provider) if args.provider else Settings()
+    report = asyncio.run(evaluate_fixtures(args.fixtures, settings))
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(report, indent=2), encoding="utf-8")
     print(json.dumps(report, indent=2))

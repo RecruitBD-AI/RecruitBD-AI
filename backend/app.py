@@ -14,7 +14,7 @@ from starlette.responses import JSONResponse
 from .advisor import make_advisor
 from .config import Settings
 from .encoding import ONNXEncoder
-from .extraction import IMAGE_MIMES, SUPPORTED_EXTENSIONS
+from .extraction import IMAGE_MIMES, SUPPORTED_EXTENSIONS, local_ocr_available
 from .limits import RequestLimits, problem, run_blocking
 from .matching import match, rank_job
 from .normalization import bd_today
@@ -47,7 +47,7 @@ class NeedsVisionError(Exception):
 
 
 async def extract_process(path: Path, extension: str, settings: Settings) -> str:
-    process = await asyncio.create_subprocess_exec(
+    command = [
         sys.executable,
         "-m",
         "backend.extraction",
@@ -57,6 +57,11 @@ async def extract_process(path: Path, extension: str, settings: Settings) -> str
         str(settings.max_document_pages),
         "--max-chars",
         str(settings.max_text_chars),
+    ]
+    if settings.enable_local_ocr:
+        command.append("--enable-local-ocr")
+    process = await asyncio.create_subprocess_exec(
+        *command,
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.DEVNULL,
     )
@@ -341,7 +346,14 @@ def create_app(
             "jobs_indexed": index["jobs_indexed"],
             "snapshot": index,
             "parser_configured": app.state.parser is not None,
+            "parser_mode": getattr(app.state.parser, "mode", settings.parser_provider)
+            if app.state.parser is not None
+            else None,
+            "local_ocr_available": local_ocr_available(),
             "advisor_configured": app.state.advisor is not None,
+            "advisor_mode": getattr(app.state.advisor, "mode", settings.advisor_provider)
+            if app.state.advisor is not None
+            else None,
             "accounts_enabled": app.state.workspace is not None,
             "provider_reachable": "not_checked",
         }
