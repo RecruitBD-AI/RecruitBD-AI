@@ -1,8 +1,9 @@
+import { ActivityIcon } from "lucide-react";
+import type { ReactNode } from "react";
+
 import { Badge } from "@/components/ui/badge";
 import { HoverCard, HoverCardContent, HoverCardTrigger } from "@/components/ui/hover-card";
 import { useBackendHealth } from "@/lib/queries";
-import { ActivityIcon } from "lucide-react";
-import type { ReactNode } from "react";
 
 export function BackendStatus() {
   const { data: health, isPending, isError } = useBackendHealth();
@@ -24,7 +25,7 @@ export function BackendStatus() {
         <div className="flex flex-col gap-2">
           <p className="font-medium">Backend status</p>
           {isError ? (
-            <p className="text-muted-foreground text-sm">
+            <p className="text-sm text-muted-foreground">
               Cannot reach the backend. Check the connection and API address.
             </p>
           ) : (
@@ -40,7 +41,7 @@ export function BackendStatus() {
               <Row label="Index fresh">{health ? (health.snapshot.fresh ? "Yes" : "No") : "—"}</Row>
               <Row label="Snapshot">{health?.snapshot.version ?? "—"}</Row>
               <Row label="Ready">{health ? (health.ready ? "Yes" : "No") : "—"}</Row>
-              <p className="text-muted-foreground text-xs">
+              <p className="text-xs text-muted-foreground">
                 Provider reachability is not checked by health requests.
               </p>
             </>

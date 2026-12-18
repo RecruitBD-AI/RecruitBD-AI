@@ -35,7 +35,8 @@ export const TRANSLATIONS = {
     cvImprovements: "CV improvement tips",
     skillRoadmap: "Skill roadmap",
     trackerTitle: "Saved Jobs & Application Tracker",
-    trackerEmpty: "No saved jobs yet. Bookmark matches from the results page to track applications.",
+    trackerEmpty:
+      "No saved jobs yet. Bookmark matches from the results page to track applications.",
     searchResults: "Filter by title, company, or skill…",
     statusSaved: "Saved",
     statusApplied: "Applied",

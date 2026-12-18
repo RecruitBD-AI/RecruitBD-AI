@@ -1,36 +1,3 @@
-import { TakaSignIcon } from "@/components/icons/taka";
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
-import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
-import {
-  Empty,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyMedia,
-  EmptyTitle,
-} from "@/components/ui/empty";
-import {
-  Select,
-  SelectContent,
-  SelectGroup,
-  SelectItem,
-  SelectLabel,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import { Separator } from "@/components/ui/separator";
-import { CareerAdvisorPanel } from "@/components/views/CareerAdvisorPanel";
-import { JobComparePanel } from "@/components/views/JobComparePanel";
-import { JobDetailPanel } from "@/components/views/JobDetailPanel";
-import { TRANSLATIONS } from "@/i18n/translations";
-import { deleteSavedJobRemote, upsertSavedJobRemote } from "@/lib/api";
-import type { JobMatch, MatchResponse, SortBy } from "@/lib/types";
-import { useRecruitmentStore } from "@/lib/store";
-import { buildMatchesCsv, formatDeadline, sortMatches } from "@/lib/results";
-import { cn } from "@/lib/utils";
 import {
   ArrowLeftIcon,
   BookmarkCheckIcon,
@@ -51,6 +18,40 @@ import {
 } from "lucide-react";
 import type React from "react";
 import { useState } from "react";
+
+import { TakaSignIcon } from "@/components/icons/taka";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent } from "@/components/ui/card";
+import {
+  Empty,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+} from "@/components/ui/empty";
+import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
+import { Input } from "@/components/ui/input";
+import {
+  Select,
+  SelectContent,
+  SelectGroup,
+  SelectItem,
+  SelectLabel,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { Separator } from "@/components/ui/separator";
+import { CareerAdvisorPanel } from "@/components/views/CareerAdvisorPanel";
+import { JobComparePanel } from "@/components/views/JobComparePanel";
+import { JobDetailPanel } from "@/components/views/JobDetailPanel";
+import { TRANSLATIONS } from "@/i18n/translations";
+import { deleteSavedJobRemote, upsertSavedJobRemote } from "@/lib/api";
+import { buildMatchesCsv, formatDeadline, sortMatches } from "@/lib/results";
+import { useRecruitmentStore } from "@/lib/store";
+import type { JobMatch, MatchResponse, SortBy } from "@/lib/types";
+import { cn } from "@/lib/utils";
 
 interface ResultsViewProps {
   response: MatchResponse;
@@ -119,7 +120,7 @@ export function ResultsView({ response, onBack, onRestart }: ResultsViewProps) {
         avgScore={avgScore}
         filtered={filtered}
       />
-      <div className="text-muted-foreground mb-5 flex flex-col gap-2 text-sm">
+      <div className="mb-5 flex flex-col gap-2 text-sm text-muted-foreground">
         <p>
           {response.total_eligible.toLocaleString()} eligible listings ·{" "}
           {response.candidates_ranked.toLocaleString()} candidates ranked. Counts are before the
@@ -138,8 +139,8 @@ export function ResultsView({ response, onBack, onRestart }: ResultsViewProps) {
           <AlertTitle>Matching notes</AlertTitle>
           <AlertDescription>
             <ul className="list-disc pl-4">
-              {response.warnings.map((warning, index) => (
-                <li key={index}>{warning}</li>
+              {response.warnings.map((warning) => (
+                <li key={warning}>{warning}</li>
               ))}
             </ul>
           </AlertDescription>
@@ -215,7 +216,7 @@ function Header({
   return (
     <div className="mb-6 flex flex-wrap justify-between">
       <div>
-        <div className="text-muted-foreground mb-1 text-sm">Result for</div>
+        <div className="mb-1 text-sm text-muted-foreground">Result for</div>
         <h2 className="text-2xl leading-relaxed font-semibold">{name}</h2>
       </div>
       <div className="flex w-full items-center justify-between gap-1 md:w-auto">
@@ -258,7 +259,7 @@ function StatCards({
       {statItems.map(({ label, value, accent, icon: Icon }) => (
         <Card key={label} className="flex flex-row items-center justify-between gap-1 px-4 py-4">
           <div>
-            <div className="text-muted-foreground mb-1.5 text-[11px] tracking-wider uppercase">
+            <div className="mb-1.5 text-[11px] tracking-wider text-muted-foreground uppercase">
               {label}
             </div>
             <h2 className={cn("text-2xl font-semibold", accent ? "text-primary" : "")}>{value}</h2>
@@ -276,6 +277,23 @@ const sortItems = [
   { label: "Experience", value: "exp" },
   { label: "Education", value: "edu" },
 ];
+
+function isSortBy(value: string): value is SortBy {
+  return sortItems.some((item) => item.value === value);
+}
+
+function handleMinScoreChange(e: React.ChangeEvent<HTMLInputElement>) {
+  const value = Number(e.target.value);
+  if (!isNaN(value) && value >= 0 && value <= 100) {
+    useRecruitmentStore.getState().setMinScore(value);
+  }
+}
+
+function handleSortByChange(value: string | null) {
+  if (value && isSortBy(value)) {
+    useRecruitmentStore.getState().setSortBy(value);
+  }
+}
 
 function Controls({
   minScore,
@@ -298,18 +316,6 @@ function Controls({
   exportLabel: string;
   searchPlaceholder: string;
 }) {
-  const handleMinScoreChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const value = Number(e.target.value);
-    if (!isNaN(value) && value >= 0 && value <= 100) {
-      useRecruitmentStore.getState().setMinScore(value);
-    }
-  };
-
-  const handleSortByChange = (value: string | null) => {
-    if (!value) return;
-    useRecruitmentStore.getState().setSortBy(value as SortBy);
-  };
-
   return (
     <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
       <FieldGroup className="flex-row flex-wrap gap-2">
@@ -363,7 +369,7 @@ function Controls({
         >
           <DownloadIcon className="size-4" /> {exportLabel}
         </Button>
-        <div className="text-muted-foreground text-[11px] tracking-widest uppercase">
+        <div className="text-[11px] tracking-widest text-muted-foreground uppercase">
           {filtered.length} / {matches.length} results
         </div>
       </div>
@@ -393,25 +399,25 @@ function JobCard({
   return (
     <Card
       className={cn(
-        "hover:border-primary/20 hover:shadow-primary border border-transparent p-0 transition-all duration-200 hover:shadow-[0_0_4px]",
-        expanded ? "border-primary/20 shadow-primary shadow-[0_0_4px] transition-all" : "",
+        "border border-transparent p-0 transition-all duration-200 hover:border-primary/20 hover:shadow-[0_0_4px] hover:shadow-primary",
+        expanded ? "border-primary/20 shadow-[0_0_4px] shadow-primary transition-all" : "",
       )}
     >
       <CardContent className="p-0">
         {/* Header Row */}
         <div className="flex gap-4 px-6 py-5">
-          <div className="text-muted-foreground font-mono text-sm font-semibold">#{rank}</div>
+          <div className="font-mono text-sm font-semibold text-muted-foreground">#{rank}</div>
           <div className="min-w-0 flex-1">
             <div className="mb-1 text-[16px] leading-snug font-medium">
               {job.job_title || "Untitled role"}
               {isTop && (
-                <Badge variant="outline" className="bg-primary/15 text-primary ml-2">
+                <Badge variant="outline" className="ml-2 bg-primary/15 text-primary">
                   <SparklesIcon />
                   Top Match
                 </Badge>
               )}
             </div>
-            <div className="text-muted-foreground mb-3 text-[13px]">
+            <div className="mb-3 text-[13px] text-muted-foreground">
               {job.company || "Company not listed"}
             </div>
             <div className="flex flex-wrap gap-1.5">
@@ -443,7 +449,7 @@ function JobCard({
               )}
             >
               {score}
-              <span className="text-muted-foreground text-sm">%</span>
+              <span className="text-sm text-muted-foreground">%</span>
             </div>
             <Button
               variant="ghost"
@@ -517,7 +523,7 @@ function JobDetails({
       )}
     >
       <div className="border-t px-6 py-5">
-        <div className="text-muted-foreground mb-3.5 text-[11px] font-medium tracking-wider uppercase">
+        <div className="mb-3.5 text-[11px] font-medium tracking-wider text-muted-foreground uppercase">
           Score breakdown
         </div>
 
@@ -533,7 +539,7 @@ function JobDetails({
           <BreakdownBar label="Location" value={breakdown.location_match} />
         </div>
 
-        <p className="text-muted-foreground mb-4 text-xs">
+        <p className="mb-4 text-xs text-muted-foreground">
           Unknown or inapplicable components are excluded from the overall score.
         </p>
         <div className="mb-4 flex flex-col gap-3">
@@ -544,8 +550,8 @@ function JobDetails({
               <AlertTitle>Confirmed requirement gaps</AlertTitle>
               <AlertDescription>
                 <ul className="list-disc pl-4">
-                  {job.requirement_gaps.map((gap, index) => (
-                    <li key={index}>{gap}</li>
+                  {job.requirement_gaps.map((gap) => (
+                    <li key={gap}>{gap}</li>
                   ))}
                 </ul>
               </AlertDescription>
@@ -556,8 +562,8 @@ function JobDetails({
               <AlertTitle>Uncertainties</AlertTitle>
               <AlertDescription>
                 <ul className="list-disc pl-4">
-                  {job.uncertainties.map((uncertainty, index) => (
-                    <li key={index}>{uncertainty}</li>
+                  {job.uncertainties.map((uncertainty) => (
+                    <li key={uncertainty}>{uncertainty}</li>
                   ))}
                 </ul>
               </AlertDescription>
@@ -572,7 +578,11 @@ function JobDetails({
             size="sm"
             onClick={handleToggleSave}
           >
-            {isSaved ? <BookmarkCheckIcon className="size-4" /> : <BookmarkIcon className="size-4" />}
+            {isSaved ? (
+              <BookmarkCheckIcon className="size-4" />
+            ) : (
+              <BookmarkIcon className="size-4" />
+            )}
             {isSaved ? t.savedJob : t.saveJob}
           </Button>
           <Button
@@ -613,7 +623,7 @@ function JobDetails({
             </Button>
           )}
 
-          <span className="text-muted-foreground ml-auto flex items-center gap-1 text-[11px]">
+          <span className="ml-auto flex items-center gap-1 text-[11px] text-muted-foreground">
             ID: {job.job_id || <MinusIcon size={14} />}
           </span>
         </div>
@@ -625,7 +635,7 @@ function JobDetails({
 function SkillEvidence({ label, skills }: { label: string; skills: string[] }) {
   return (
     <div>
-      <p className="text-muted-foreground mb-2 text-xs">{label}</p>
+      <p className="mb-2 text-xs text-muted-foreground">{label}</p>
       <div className="flex flex-wrap gap-1.5">
         {skills.length ? (
           skills.map((skill) => (
@@ -634,7 +644,7 @@ function SkillEvidence({ label, skills }: { label: string; skills: string[] }) {
             </Badge>
           ))
         ) : (
-          <span className="text-muted-foreground text-xs">None recorded</span>
+          <span className="text-xs text-muted-foreground">None recorded</span>
         )}
       </div>
     </div>
@@ -647,7 +657,7 @@ function BreakdownBar({ label, value }: { label: string; value: number | null | 
     <div>
       {/* Label Row */}
       <div className="mb-1 flex items-baseline justify-between">
-        <span className="text-muted-foreground text-[11px] tracking-wider uppercase">{label}</span>
+        <span className="text-[11px] tracking-wider text-muted-foreground uppercase">{label}</span>
         <span className="text-xs font-medium">
           {known ? `${Math.round(value)}%` : "Unknown / N/A"}
         </span>
@@ -655,10 +665,10 @@ function BreakdownBar({ label, value }: { label: string; value: number | null | 
 
       {/* Bar */}
       {known && (
-        <div className="bg-border h-1 overflow-hidden rounded">
+        <div className="h-1 overflow-hidden rounded bg-border">
           <div
             className={cn(
-              "bg-primary h-full rounded transition-all duration-500 ease-out",
+              "h-full rounded bg-primary transition-all duration-500 ease-out",
               value >= 70 ? "bg-primary" : value >= 50 ? "bg-chart-4/80" : "bg-destructive",
             )}
             style={{ width: `${value}%` }}

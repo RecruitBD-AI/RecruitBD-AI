@@ -1,3 +1,6 @@
+import { BookmarkIcon, LanguagesIcon } from "lucide-react";
+import React, { useEffect } from "react";
+
 import { BackendStatus } from "@/components/ui/backend-status";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -13,8 +16,6 @@ import { errorMessage } from "@/lib/api";
 import { useRecruitmentWorkflow } from "@/lib/queries";
 import { useRecruitmentStore } from "@/lib/store";
 import { VIEWS, type AppView } from "@/lib/types";
-import { BookmarkIcon, LanguagesIcon } from "lucide-react";
-import React, { useEffect } from "react";
 
 export default function App() {
   const view = useRecruitmentStore((state) => state.view);
@@ -26,6 +27,7 @@ export default function App() {
 
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: "smooth" });
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- Reset scroll position when the view changes.
   }, [view]);
 
   useEffect(() => {
@@ -103,10 +105,10 @@ function NavBar({ view, onRestart }: { view: AppView; onRestart: () => void }) {
   const savedCount = useRecruitmentStore((state) => state.savedJobs.length);
   const setView = useRecruitmentStore((state) => state.setView);
   const t = TRANSLATIONS[language];
-  const stepIndex = VIEWS.slice(0, 5).indexOf(view as (typeof VIEWS)[number]);
+  const stepIndex = VIEWS.slice(0, 5).indexOf(view);
 
   return (
-    <nav className="bg-background border-border sticky top-0 z-50 border-b backdrop-blur-md">
+    <nav className="sticky top-0 z-50 border-b border-border bg-background backdrop-blur-md">
       <div className="mx-auto flex h-14 max-w-245 items-center justify-between gap-3 px-6">
         <div className="flex flex-wrap items-center gap-5">
           <button
@@ -115,7 +117,7 @@ function NavBar({ view, onRestart }: { view: AppView; onRestart: () => void }) {
             className="cursor-pointer font-serif text-2xl"
             onClick={onRestart}
           >
-            recruit<span className="text-primary font-serif">.</span>
+            recruit<span className="font-serif text-primary">.</span>
           </button>
         </div>
         {view !== "upload" && view !== "tracker" && stepIndex >= 0 ? (
@@ -155,15 +157,17 @@ function NavBar({ view, onRestart }: { view: AppView; onRestart: () => void }) {
   );
 }
 
+const currentYear = new Date().getFullYear();
+
 const Footer = React.memo(function Footer() {
   return (
-    <footer className="border-border bg-background border-t py-6">
+    <footer className="border-t border-border bg-background py-6">
       <div className="mx-auto flex max-w-245 flex-col justify-between gap-8 px-6 md:flex-row">
         <div className="flex max-w-sm flex-col gap-4">
           <div className="font-serif text-xl font-medium">
-            recruit<span className="text-primary font-serif">.</span>
+            recruit<span className="font-serif text-primary">.</span>
           </div>
-          <p className="text-muted-foreground text-sm leading-relaxed">
+          <p className="text-sm leading-relaxed text-muted-foreground">
             AI-powered recruitment and CV parsing platform to help you find the perfect job matches.
           </p>
         </div>
@@ -177,11 +181,11 @@ const Footer = React.memo(function Footer() {
               className="group flex w-fit items-center gap-3"
             >
               <img
-                className="border-border bg-muted group-hover:border-primary inline-block h-8 w-8 rounded-full border-2 object-cover transition-transform group-hover:scale-110"
+                className="inline-block h-8 w-8 rounded-full border-2 border-border bg-muted object-cover transition-transform group-hover:scale-110 group-hover:border-primary"
                 src="https://github.com/AtifChy.png"
                 alt="Md. Iftakhar Awal Chowdhury"
               />
-              <span className="text-muted-foreground group-hover:text-foreground text-sm transition-colors">
+              <span className="text-sm text-muted-foreground transition-colors group-hover:text-foreground">
                 Iftakhar
               </span>
             </a>
@@ -192,11 +196,11 @@ const Footer = React.memo(function Footer() {
               className="group flex w-fit items-center gap-3"
             >
               <img
-                className="border-border bg-muted group-hover:border-primary inline-block h-8 w-8 rounded-full border-2 object-cover transition-transform group-hover:scale-110"
+                className="inline-block h-8 w-8 rounded-full border-2 border-border bg-muted object-cover transition-transform group-hover:scale-110 group-hover:border-primary"
                 src="https://github.com/raiyen-zayed-rakin.png"
                 alt="Raiyen Zayed Rakin"
               />
-              <span className="text-muted-foreground group-hover:text-foreground text-sm transition-colors">
+              <span className="text-sm text-muted-foreground transition-colors group-hover:text-foreground">
                 Raiyen
               </span>
             </a>
@@ -207,29 +211,29 @@ const Footer = React.memo(function Footer() {
               className="group flex w-fit items-center gap-3"
             >
               <img
-                className="border-border bg-muted group-hover:border-primary inline-block h-8 w-8 rounded-full border-2 object-cover transition-transform group-hover:scale-110"
+                className="inline-block h-8 w-8 rounded-full border-2 border-border bg-muted object-cover transition-transform group-hover:scale-110 group-hover:border-primary"
                 src="https://github.com/abdulbarikyieash.png"
                 alt="Abdul Bari Kyieash"
               />
-              <span className="text-muted-foreground group-hover:text-foreground text-sm transition-colors">
+              <span className="text-sm text-muted-foreground transition-colors group-hover:text-foreground">
                 Abdul
               </span>
             </a>
           </div>
         </div>
       </div>
-      <div className="border-border text-muted-foreground mx-auto mt-6 max-w-245 border-t px-6 pt-6 text-center text-sm md:flex md:justify-between md:text-left">
-        <p>&copy; {new Date().getFullYear()} RecruitBD. All rights reserved.</p>
+      <div className="mx-auto mt-6 max-w-245 border-t border-border px-6 pt-6 text-center text-sm text-muted-foreground md:flex md:justify-between md:text-left">
+        <p>&copy; {currentYear} RecruitBD. All rights reserved.</p>
         <div className="mt-4 flex justify-center gap-6 md:mt-0">
-          <a href="#" className="hover:text-foreground transition-colors">
+          <a href="#" className="transition-colors hover:text-foreground">
             Twitter
           </a>
-          <a href="#" className="hover:text-foreground transition-colors">
+          <a href="#" className="transition-colors hover:text-foreground">
             LinkedIn
           </a>
           <a
             href="https://github.com/raiyen-zayed-rakin/RecruitBD-AI"
-            className="hover:text-foreground transition-colors"
+            className="transition-colors hover:text-foreground"
           >
             GitHub
           </a>

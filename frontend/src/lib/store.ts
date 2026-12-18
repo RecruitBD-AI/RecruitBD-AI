@@ -1,5 +1,7 @@
 import { create } from "zustand";
+
 import type { Language } from "@/i18n/translations";
+
 import type {
   AppView,
   CVData,

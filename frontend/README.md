@@ -17,7 +17,7 @@ Zustand owns navigation, the selected file, editable profile draft, preferences 
 
 ![Frontend Workflow State Machine](../docs/diagrams/frontend-workflow.svg)
 
-*Source: [frontend-workflow.html](../docs/diagrams/frontend-workflow.html)*
+_Source: [frontend-workflow.html](../docs/diagrams/frontend-workflow.html)_
 
 CVs and results stay in memory and are not persisted to browser storage. Scores represent relative fit; null components are displayed as unknown/inapplicable. Eligible/ranked counts precede the optional confirmed-gap filter. Missing skills mean the CV contains no evidence of them. Demo results are labeled illustrative and never link to live vacancies.
 

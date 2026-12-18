@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
+
 import { ApiError, API_URL, errorMessage, matchJobs, parseCV } from "../src/lib/api";
 import { DEMO_CV, demoMatchResponse } from "../src/lib/demo";
 import { buildMatchesCsv, formatDeadline, sortMatches } from "../src/lib/results";
@@ -6,6 +7,21 @@ import { useRecruitmentStore } from "../src/lib/store";
 import { MAX_UPLOAD_BYTES, validateFile, validateMatchRequest } from "../src/lib/validation";
 
 const originalFetch = globalThis.fetch;
+type FetchHandler = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
+
+function mockFetch(handler: FetchHandler) {
+  globalThis.fetch = Object.assign(handler, { preconnect: originalFetch.preconnect });
+}
+
+async function rejectionOf(promise: Promise<unknown>): Promise<unknown> {
+  try {
+    await promise;
+  } catch (error) {
+    return error;
+  }
+  throw new Error("Expected the request to reject.");
+}
+
 const preferences = {
   locations: [],
   workplace: "any" as const,
@@ -21,26 +37,33 @@ describe("v2 API contract", () => {
   test("uploads the file as multipart without forcing a content type", async () => {
     const file = new File(["sample"], "sample.pdf", { type: "application/pdf" });
     let uploaded = false;
-    globalThis.fetch = (async (url, options) => {
+    mockFetch(async (url, options) => {
       expect(url).toBe(`${API_URL}/parse-cv`);
       expect(options?.headers).toBeUndefined();
-      const form = options?.body as FormData;
-      expect((form.get("file") as File).name).toBe("sample.pdf");
+      const body = options?.body;
+      expect(body).toBeInstanceOf(FormData);
+      if (!(body instanceof FormData)) throw new Error("Expected a FormData body.");
+      const uploadedFile = body.get("file");
+      expect(uploadedFile).toBeInstanceOf(File);
+      if (!(uploadedFile instanceof File)) throw new Error("Expected a File upload.");
+      expect(uploadedFile.name).toBe("sample.pdf");
       expect(options?.signal).toBeInstanceOf(AbortSignal);
       uploaded = true;
       return Response.json(DEMO_CV);
-    }) as typeof fetch;
+    });
     expect((await parseCV(file)).experience[0].start_date).toBe("2022-01");
     expect(uploaded).toBe(true);
   });
 
   test("posts cv/preferences envelope and retains counts, warnings and null components", async () => {
     const response = demoMatchResponse(preferences, 10);
-    globalThis.fetch = (async (url, options) => {
+    mockFetch(async (url, options) => {
       expect(url).toBe(`${API_URL}/match-jobs?top=100`);
-      expect(JSON.parse(options?.body as string)).toEqual({ cv: DEMO_CV, preferences });
+      const body = options?.body;
+      if (typeof body !== "string") throw new Error("Expected a JSON string body.");
+      expect(JSON.parse(body)).toEqual({ cv: DEMO_CV, preferences });
       return Response.json(response);
-    }) as typeof fetch;
+    });
     const result = await matchJobs({ cv: DEMO_CV, preferences }, 100);
     expect(result.total_indexed).toBe(4);
     expect(result.warnings.length).toBeGreaterThan(0);
@@ -48,7 +71,7 @@ describe("v2 API contract", () => {
   });
 
   test("shows backend validation fields", async () => {
-    globalThis.fetch = (async () =>
+    mockFetch(async () =>
       Response.json(
         {
           error: {
@@ -63,7 +86,8 @@ describe("v2 API contract", () => {
           },
         },
         { status: 422 },
-      )) as typeof fetch;
+      ),
+    );
     try {
       await matchJobs({ cv: DEMO_CV, preferences }, 10);
       throw new Error("Expected validation failure");
@@ -74,34 +98,36 @@ describe("v2 API contract", () => {
   });
 
   test.each([429, 503, 504])("preserves error messages and Retry-After for %s", async (status) => {
-    globalThis.fetch = (async () =>
+    mockFetch(async () =>
       Response.json(
         { error: { code: "BUSY", message: "Please try again later." } },
         { status, headers: { "Retry-After": "5" } },
-      )) as typeof fetch;
-    await expect(matchJobs({ cv: DEMO_CV, preferences }, 10)).rejects.toThrow(
-      "Please try again later.",
+      ),
     );
+    const error = await rejectionOf(matchJobs({ cv: DEMO_CV, preferences }, 10));
+    expect(error).toBeInstanceOf(ApiError);
+    expect(errorMessage(error)).toContain("Please try again later.");
     expect(errorMessage(new ApiError("Busy.", status, "BUSY", [], 5))).toBe(
       "Busy. Try again in 5 seconds.",
     );
   });
 
   test("surfaces a useful non-JSON server failure", async () => {
-    globalThis.fetch = (async () => new Response("Bad gateway", { status: 502 })) as typeof fetch;
-    await expect(matchJobs({ cv: DEMO_CV, preferences }, 10)).rejects.toThrow("Server error (502)");
+    mockFetch(async () => new Response("Bad gateway", { status: 502 }));
+    const error = await rejectionOf(matchJobs({ cv: DEMO_CV, preferences }, 10));
+    expect(errorMessage(error)).toContain("Server error (502)");
   });
 
   test("passes cancellation to fetch", async () => {
     const controller = new AbortController();
-    globalThis.fetch = (async (_url, options) => {
+    mockFetch(async (_url, options) => {
       controller.abort();
       expect(options?.signal?.aborted).toBe(true);
       throw new DOMException("Cancelled", "AbortError");
-    }) as typeof fetch;
-    await expect(parseCV(new File(["sample"], "cv.pdf"), controller.signal)).rejects.toThrow(
-      "Cancelled",
-    );
+    });
+    const error = await rejectionOf(parseCV(new File(["sample"], "cv.pdf"), controller.signal));
+    expect(error).toBeInstanceOf(DOMException);
+    expect(errorMessage(error)).toContain("Cancelled");
   });
 });
 

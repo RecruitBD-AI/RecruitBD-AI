@@ -1,4 +1,6 @@
+import { FileTextIcon, LoaderCircleIcon } from "lucide-react";
 import { useState } from "react";
+
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -6,7 +8,6 @@ import { TRANSLATIONS } from "@/i18n/translations";
 import { errorMessage, fetchJobDetail } from "@/lib/api";
 import { useRecruitmentStore } from "@/lib/store";
 import type { JobDetail } from "@/lib/types";
-import { FileTextIcon, LoaderCircleIcon } from "lucide-react";
 
 export function JobDetailPanel({ jobId, isDemo }: { jobId: string; isDemo: boolean }) {
   const language = useRecruitmentStore((state) => state.language);
@@ -50,7 +51,7 @@ export function JobDetailPanel({ jobId, isDemo }: { jobId: string; isDemo: boole
   }
 
   return (
-    <div className="border-border bg-muted/30 space-y-2 rounded-md border p-4 text-xs">
+    <div className="space-y-2 rounded-md border border-border bg-muted/30 p-4 text-xs">
       <div className="flex flex-wrap gap-1.5">
         {detail.workplace !== "unknown" && <Badge variant="outline">{detail.workplace}</Badge>}
         {detail.nature && <Badge variant="outline">{detail.nature}</Badge>}
@@ -61,12 +62,12 @@ export function JobDetailPanel({ jobId, isDemo }: { jobId: string; isDemo: boole
       </div>
       {detail.education_requirements && (
         <div>
-          <span className="text-muted-foreground font-semibold">Education: </span>
+          <span className="font-semibold text-muted-foreground">Education: </span>
           <span>{detail.education_requirements}</span>
         </div>
       )}
       {detail.description && (
-        <p className="text-muted-foreground leading-relaxed whitespace-pre-line">
+        <p className="leading-relaxed whitespace-pre-line text-muted-foreground">
           {detail.description}
         </p>
       )}

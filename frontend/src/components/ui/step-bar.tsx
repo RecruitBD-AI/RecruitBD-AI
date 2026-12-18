@@ -1,13 +1,14 @@
-import { cn } from "@/lib/utils";
-import { VIEWS } from "@/lib/types";
 import { CheckIcon } from "lucide-react";
 import { memo } from "react";
+
+import { VIEWS } from "@/lib/types";
+import { cn } from "@/lib/utils";
 
 export const StepBar = memo(function StepBar({ current }: { current: number }) {
   return (
     <div className="hidden items-center gap-0 md:flex">
       {VIEWS.map((s, i) => (
-        <div key={i} className="flex items-center gap-2">
+        <div key={s} className="flex items-center gap-2">
           <div className="flex items-center gap-2">
             <div
               className={cn(

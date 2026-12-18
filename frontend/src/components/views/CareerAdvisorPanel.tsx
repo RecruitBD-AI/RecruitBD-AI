@@ -1,11 +1,12 @@
+import { LoaderCircleIcon, SparklesIcon } from "lucide-react";
 import { useState } from "react";
+
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { TRANSLATIONS } from "@/i18n/translations";
 import { errorMessage, fetchMatchAdvice } from "@/lib/api";
 import { useRecruitmentStore } from "@/lib/store";
 import type { JobMatch, MatchAdvice } from "@/lib/types";
-import { LoaderCircleIcon, SparklesIcon } from "lucide-react";
 
 export function CareerAdvisorPanel({ job, isDemo }: { job: JobMatch; isDemo: boolean }) {
   const cv = useRecruitmentStore((state) => state.cvDraft);
@@ -78,42 +79,42 @@ export function CareerAdvisorPanel({ job, isDemo }: { job: JobMatch; isDemo: boo
   }
 
   return (
-    <div className="border-primary/20 bg-primary/5 space-y-3 rounded-md border p-4 text-xs">
+    <div className="space-y-3 rounded-md border border-primary/20 bg-primary/5 p-4 text-xs">
       <div className="flex items-center justify-between gap-2">
-        <span className="text-primary flex items-center gap-1.5 font-semibold">
+        <span className="flex items-center gap-1.5 font-semibold text-primary">
           <SparklesIcon className="size-4" /> {t.careerAdvisor}
         </span>
         <Button type="button" variant="ghost" size="sm" disabled={loading} onClick={handleLoad}>
           Refresh
         </Button>
       </div>
-      <p className="text-foreground text-sm leading-relaxed">{advice.fit_summary}</p>
+      <p className="text-sm leading-relaxed text-foreground">{advice.fit_summary}</p>
       {advice.strengths.length > 0 && (
         <div>
-          <p className="text-muted-foreground mb-1 font-medium uppercase">{t.strengths}</p>
+          <p className="mb-1 font-medium text-muted-foreground uppercase">{t.strengths}</p>
           <ul className="list-disc space-y-1 pl-4">
-            {advice.strengths.map((item, i) => (
-              <li key={i}>{item}</li>
+            {advice.strengths.map((item) => (
+              <li key={item}>{item}</li>
             ))}
           </ul>
         </div>
       )}
       {advice.cv_improvements.length > 0 && (
         <div>
-          <p className="text-muted-foreground mb-1 font-medium uppercase">{t.cvImprovements}</p>
+          <p className="mb-1 font-medium text-muted-foreground uppercase">{t.cvImprovements}</p>
           <ul className="list-disc space-y-1 pl-4">
-            {advice.cv_improvements.map((item, i) => (
-              <li key={i}>{item}</li>
+            {advice.cv_improvements.map((item) => (
+              <li key={item}>{item}</li>
             ))}
           </ul>
         </div>
       )}
       {advice.skill_roadmap.length > 0 && (
         <div>
-          <p className="text-muted-foreground mb-1 font-medium uppercase">{t.skillRoadmap}</p>
+          <p className="mb-1 font-medium text-muted-foreground uppercase">{t.skillRoadmap}</p>
           <ul className="list-disc space-y-1 pl-4">
-            {advice.skill_roadmap.map((item, i) => (
-              <li key={i}>{item}</li>
+            {advice.skill_roadmap.map((item) => (
+              <li key={item}>{item}</li>
             ))}
           </ul>
         </div>

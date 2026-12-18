@@ -78,6 +78,7 @@ async function request<T>(path: string, init: RequestInit = {}, timeoutMs = 150_
       response.status,
       "INVALID_RESPONSE",
     );
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- JSON body is typed by the caller's endpoint contract.
   return body as T;
 }
 

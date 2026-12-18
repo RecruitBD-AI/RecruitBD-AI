@@ -1,4 +1,6 @@
+import { PlusIcon, Trash2Icon, XIcon } from "lucide-react";
 import { useState } from "react";
+
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -17,7 +19,6 @@ import { BD_DISTRICTS, TRANSLATIONS } from "@/i18n/translations";
 import { useRecruitmentStore } from "@/lib/store";
 import type { CVData, ExperienceEntry } from "@/lib/types";
 import { splitList } from "@/lib/validation";
-import { PlusIcon, Trash2Icon, XIcon } from "lucide-react";
 
 const EXPERIENCE_TYPES: { label: string; value: ExperienceEntry["type"] }[] = [
   { label: "Job", value: "job" },
@@ -150,7 +151,7 @@ export function ProfileEditor({ cv }: { cv: CVData }) {
                   <button
                     type="button"
                     aria-label={`Remove ${skill}`}
-                    className="hover:text-destructive cursor-pointer"
+                    className="cursor-pointer hover:text-destructive"
                     onClick={() => handleRemoveSkill(skill)}
                   >
                     <XIcon className="size-3" />
@@ -171,7 +172,7 @@ export function ProfileEditor({ cv }: { cv: CVData }) {
             {cv.experience.map((entry, idx) => (
               <div
                 key={experienceIds[idx] ?? idx}
-                className="border-border bg-muted/30 space-y-3 rounded-md border p-4"
+                className="space-y-3 rounded-md border border-border bg-muted/30 p-4"
               >
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                   <Field>
@@ -180,7 +181,7 @@ export function ProfileEditor({ cv }: { cv: CVData }) {
                       items={EXPERIENCE_TYPES}
                       value={entry.type}
                       onValueChange={(val) => {
-                        if (val) updateExperience(idx, { type: val as ExperienceEntry["type"] });
+                        if (val) updateExperience(idx, { type: val });
                       }}
                     >
                       <SelectTrigger className="w-full">
@@ -279,7 +280,7 @@ export function ProfileEditor({ cv }: { cv: CVData }) {
             {cv.education.map((entry, idx) => (
               <div
                 key={educationIds[idx] ?? idx}
-                className="border-border bg-muted/30 grid grid-cols-1 items-end gap-3 rounded-md border p-4 sm:grid-cols-4"
+                className="grid grid-cols-1 items-end gap-3 rounded-md border border-border bg-muted/30 p-4 sm:grid-cols-4"
               >
                 <Field className="sm:col-span-2">
                   <FieldLabel>Degree</FieldLabel>
@@ -314,7 +315,7 @@ export function ProfileEditor({ cv }: { cv: CVData }) {
                     variant="ghost"
                     size="icon-sm"
                     aria-label="Remove education"
-                    className="text-destructive mb-0.5"
+                    className="mb-0.5 text-destructive"
                     onClick={() => removeEducation(idx)}
                   >
                     <Trash2Icon className="size-4" />

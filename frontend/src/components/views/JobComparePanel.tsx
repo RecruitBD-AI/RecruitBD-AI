@@ -1,21 +1,16 @@
+import { XIcon } from "lucide-react";
+
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { formatDeadline } from "@/lib/results";
 import type { JobMatch } from "@/lib/types";
-import { XIcon } from "lucide-react";
 
-export function JobComparePanel({
-  jobs,
-  onClear,
-}: {
-  jobs: JobMatch[];
-  onClear: () => void;
-}) {
+export function JobComparePanel({ jobs, onClear }: { jobs: JobMatch[]; onClear: () => void }) {
   if (jobs.length < 2) return null;
 
   return (
-    <Card className="border-primary/30 mb-6">
+    <Card className="mb-6 border-primary/30">
       <CardHeader className="flex flex-row items-center justify-between gap-2 pb-3">
         <CardTitle className="text-base">Side-by-Side Comparison ({jobs.length})</CardTitle>
         <Button type="button" variant="ghost" size="sm" onClick={onClear}>
@@ -25,27 +20,27 @@ export function JobComparePanel({
       <CardContent className="overflow-x-auto">
         <table className="w-full text-left text-xs">
           <thead>
-            <tr className="border-border border-b">
-              <th className="text-muted-foreground py-2 pr-3 font-medium">Dimension</th>
+            <tr className="border-b border-border">
+              <th className="py-2 pr-3 font-medium text-muted-foreground">Dimension</th>
               {jobs.map((job) => (
                 <th key={job.job_id} className="min-w-44 py-2 pr-3 font-semibold">
                   {job.job_title}
-                  <div className="text-muted-foreground font-normal">{job.company}</div>
+                  <div className="font-normal text-muted-foreground">{job.company}</div>
                 </th>
               ))}
             </tr>
           </thead>
-          <tbody className="divide-border divide-y">
+          <tbody className="divide-y divide-border">
             <tr>
-              <td className="text-muted-foreground py-2 pr-3">Overall Fit</td>
+              <td className="py-2 pr-3 text-muted-foreground">Overall Fit</td>
               {jobs.map((job) => (
-                <td key={job.job_id} className="text-primary py-2 pr-3 font-semibold">
+                <td key={job.job_id} className="py-2 pr-3 font-semibold text-primary">
                   {Math.round(job.final_score)}%
                 </td>
               ))}
             </tr>
             <tr>
-              <td className="text-muted-foreground py-2 pr-3">Location</td>
+              <td className="py-2 pr-3 text-muted-foreground">Location</td>
               {jobs.map((job) => (
                 <td key={job.job_id} className="py-2 pr-3">
                   {job.location || "—"}
@@ -53,7 +48,7 @@ export function JobComparePanel({
               ))}
             </tr>
             <tr>
-              <td className="text-muted-foreground py-2 pr-3">Salary</td>
+              <td className="py-2 pr-3 text-muted-foreground">Salary</td>
               {jobs.map((job) => (
                 <td key={job.job_id} className="py-2 pr-3">
                   {job.salary_range || "Not listed"}
@@ -61,7 +56,7 @@ export function JobComparePanel({
               ))}
             </tr>
             <tr>
-              <td className="text-muted-foreground py-2 pr-3">Deadline</td>
+              <td className="py-2 pr-3 text-muted-foreground">Deadline</td>
               {jobs.map((job) => (
                 <td key={job.job_id} className="py-2 pr-3">
                   {formatDeadline(job.deadline)}
@@ -69,7 +64,7 @@ export function JobComparePanel({
               ))}
             </tr>
             <tr>
-              <td className="text-muted-foreground py-2 pr-3">Matched Skills</td>
+              <td className="py-2 pr-3 text-muted-foreground">Matched Skills</td>
               {jobs.map((job) => (
                 <td key={job.job_id} className="py-2 pr-3">
                   <div className="flex flex-wrap gap-1">
@@ -87,7 +82,7 @@ export function JobComparePanel({
               ))}
             </tr>
             <tr>
-              <td className="text-muted-foreground py-2 pr-3">Missing Skills</td>
+              <td className="py-2 pr-3 text-muted-foreground">Missing Skills</td>
               {jobs.map((job) => (
                 <td key={job.job_id} className="py-2 pr-3">
                   <div className="flex flex-wrap gap-1">

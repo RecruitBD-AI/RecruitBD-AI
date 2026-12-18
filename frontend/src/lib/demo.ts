@@ -159,15 +159,13 @@ export function demoMatchResponse(preferences: Preferences, topN: number): Match
       ({ job }) =>
         !preferences.exclude_confirmed_requirement_gaps || job.requirement_gaps.length === 0,
     )
-    .map(({ job, salaryMax }) => ({
-      ...structuredClone(job),
-      uncertainties: [
-        ...job.uncertainties,
-        ...(preferences.minimum_salary !== null && salaryMax === null
-          ? ["Salary compatibility is unknown."]
-          : []),
-      ],
-    }));
+    .map(({ job, salaryMax }) => {
+      const match = structuredClone(job);
+      if (preferences.minimum_salary !== null && salaryMax === null) {
+        match.uncertainties.push("Salary compatibility is unknown.");
+      }
+      return match;
+    });
   return {
     matches: matches.slice(0, topN),
     total_indexed: DEMO_LISTINGS.length,

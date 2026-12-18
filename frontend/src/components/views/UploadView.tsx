@@ -1,12 +1,3 @@
-import { Badge } from "@/components/ui/badge";
-import { Alert, AlertDescription } from "@/components/ui/alert";
-import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader } from "@/components/ui/card";
-import { TRANSLATIONS } from "@/i18n/translations";
-import { useRecruitmentStore } from "@/lib/store";
-import { useBackendHealth } from "@/lib/queries";
-import { validateFile } from "@/lib/validation";
-import { cn } from "@/lib/utils";
 import {
   ArrowRightIcon,
   BadgeAlertIcon,
@@ -19,6 +10,16 @@ import {
   ZapIcon,
 } from "lucide-react";
 import { useRef, useState } from "react";
+
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader } from "@/components/ui/card";
+import { TRANSLATIONS } from "@/i18n/translations";
+import { useBackendHealth } from "@/lib/queries";
+import { useRecruitmentStore } from "@/lib/store";
+import { cn } from "@/lib/utils";
+import { validateFile } from "@/lib/validation";
 
 interface UploadViewProps {
   error: string | null;
@@ -50,26 +51,26 @@ export function UploadView({ error: parseError, onParse }: UploadViewProps) {
       {/* Hero */}
       <div className="mb-14">
         <div className="mb-4 flex items-center gap-2.5">
-          <Badge variant="outline" className="bg-primary/15 text-primary tracking-wider">
+          <Badge variant="outline" className="bg-primary/15 tracking-wider text-primary">
             <SparklesIcon />
             {t.badgeNew}
           </Badge>
-          <span className="text-muted-foreground text-[13px]">{t.heroTag}</span>
+          <span className="text-[13px] text-muted-foreground">{t.heroTag}</span>
         </div>
         <h1 className="mb-3.5 font-serif text-[clamp(36px,6vw,58px)] leading-[1.1]">
           {t.heroTitle1}
           <br />
           <em className="text-primary">{t.heroTitle2}</em>
         </h1>
-        <p className="text-muted-foreground max-w-120 text-[15px]">{t.heroDesc}</p>
+        <p className="max-w-120 text-[15px] text-muted-foreground">{t.heroDesc}</p>
       </div>
 
       <div className="grid gap-5 lg:grid-cols-5">
         {/* Upload Card */}
         <Card className="gap-1 overflow-hidden py-2 lg:col-span-3">
-          <CardHeader className="border-border border-b pt-4">
+          <CardHeader className="border-b border-border pt-4">
             <p className="mb-0.5 text-sm font-bold">{t.uploadTitle}</p>
-            <span className="text-muted-foreground text-xs">{t.uploadHint}</span>
+            <span className="text-xs text-muted-foreground">{t.uploadHint}</span>
           </CardHeader>
 
           <CardContent className="flex flex-1 flex-col px-6 py-4">
@@ -92,7 +93,7 @@ export function UploadView({ error: parseError, onParse }: UploadViewProps) {
 
             {/* Selected File */}
             {(file || isDemo) && (
-              <div className="bg-primary/5 border-primary/10 mb-4 flex items-center gap-3 rounded-md border p-3">
+              <div className="mb-4 flex items-center gap-3 rounded-md border border-primary/10 bg-primary/5 p-3">
                 <div className="text-primary">
                   <FileTextIcon />
                 </div>
@@ -100,12 +101,12 @@ export function UploadView({ error: parseError, onParse }: UploadViewProps) {
                   <div className="truncate text-[13px] font-medium">
                     {isDemo ? "Sample CV (demo)" : file?.name}
                   </div>
-                  <div className="text-muted-foreground font-mono text-[11px]">
+                  <div className="font-mono text-[11px] text-muted-foreground">
                     {isDemo ? "Illustrative profile; no upload required" : formatBytes(file!.size)}
                   </div>
                 </div>
                 <button
-                  className="text-muted-foreground cursor-pointer p-0.5"
+                  className="cursor-pointer p-0.5 text-muted-foreground"
                   aria-label="Remove selected CV"
                   onClick={() => setFile(null)}
                 >
@@ -153,20 +154,20 @@ function DropZone({ file, canParse }: DropZoneProps) {
   const setFile = useRecruitmentStore((state) => state.setFile);
   const setUploadError = useRecruitmentStore((state) => state.setUploadError);
 
-  const handleFile = (file: File) => {
-    const error = validateFile(file);
+  const handleFile = (nextFile: File) => {
+    const error = validateFile(nextFile);
     if (error) {
       setUploadError(error);
       return;
     }
-    setFile(file);
+    setFile(nextFile);
   };
 
   const onDrop = (e: React.DragEvent) => {
     e.preventDefault();
     setDragging(false);
-    const file = e.dataTransfer.files[0];
-    if (file) handleFile(file);
+    const droppedFile = e.dataTransfer.files[0];
+    if (droppedFile) handleFile(droppedFile);
   };
 
   return (
@@ -190,8 +191,8 @@ function DropZone({ file, canParse }: DropZoneProps) {
         if (event.target !== inputRef.current) inputRef.current?.click();
       }}
       className={cn(
-        "hover:border-primary hover:bg-primary/5 relative mb-3 flex flex-1 flex-col items-center justify-center gap-1 rounded-md border-2 border-dashed py-8 transition-all duration-200",
-        dragging ? "border-primary bg-primary/5" : "border-border bg-muted cursor-pointer",
+        "relative mb-3 flex flex-1 flex-col items-center justify-center gap-1 rounded-md border-2 border-dashed py-8 transition-all duration-200 hover:border-primary hover:bg-primary/5",
+        dragging ? "border-primary bg-primary/5" : "cursor-pointer border-border bg-muted",
         canParse ? "bg-primary/5" : "",
       )}
     >
@@ -207,11 +208,11 @@ function DropZone({ file, canParse }: DropZoneProps) {
           e.target.value = "";
         }}
       />
-      <div className="text-primary mx-auto mb-2 flex items-center justify-center rounded-md bg-transparent">
+      <div className="mx-auto mb-2 flex items-center justify-center rounded-md bg-transparent text-primary">
         {canParse ? <CheckLineIcon /> : <UploadIcon />}
       </div>
       <div className="mb-0.5 text-sm font-medium">{file ? "File ready" : "Drop your CV here"}</div>
-      <div className="text-muted-foreground text-xs">{file ? file.name : "or click to browse"}</div>
+      <div className="text-xs text-muted-foreground">{file ? file.name : "or click to browse"}</div>
     </div>
   );
 }
@@ -250,7 +251,7 @@ function StepCard({ item, index }: { item: ProcessStep; index: number }) {
       </div>
       <div>
         <div className="mb-0.5 text-sm font-semibold">{item.title}</div>
-        <div className="text-muted-foreground text-xs leading-relaxed">{item.desc}</div>
+        <div className="text-xs leading-relaxed text-muted-foreground">{item.desc}</div>
       </div>
     </Card>
   );
@@ -260,7 +261,7 @@ function ProcessSteps() {
   return (
     <div className="flex flex-col gap-3 lg:col-span-2">
       {PROCESS_STEPS.map((item, idx) => (
-        <StepCard key={idx} item={item} index={idx} />
+        <StepCard key={item.title} item={item} index={idx} />
       ))}
     </div>
   );

@@ -1,4 +1,6 @@
+import { ArrowRightIcon, BriefcaseIcon } from "lucide-react";
 import { useState } from "react";
+
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -15,8 +17,6 @@ import {
 import { useBackendHealth } from "@/lib/queries";
 import { useRecruitmentStore } from "@/lib/store";
 import { splitList, validateMatchRequest } from "@/lib/validation";
-import type { Preferences } from "@/lib/types";
-import { ArrowRightIcon, BriefcaseIcon } from "lucide-react";
 
 const workplaces = [
   { label: "Any workplace", value: "any" },
@@ -101,10 +101,7 @@ export function MatchSettings({ onMatch }: { onMatch: () => void }) {
                 items={workplaces}
                 value={preferences.workplace}
                 onValueChange={(value) => {
-                  if (value)
-                    useRecruitmentStore
-                      .getState()
-                      .setPreferences({ workplace: value as Preferences["workplace"] });
+                  if (value) useRecruitmentStore.getState().setPreferences({ workplace: value });
                 }}
               >
                 <SelectTrigger id="workplace" className="w-full">

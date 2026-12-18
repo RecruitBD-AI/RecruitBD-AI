@@ -1,4 +1,6 @@
+import { ArrowLeftIcon, ExternalLinkIcon, LogInIcon, LogOutIcon, Trash2Icon } from "lucide-react";
 import { useState } from "react";
+
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -14,21 +16,11 @@ import {
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { TRANSLATIONS } from "@/i18n/translations";
-import {
-  deleteSavedJobRemote,
-  errorMessage,
-  fetchSavedJobs,
-  patchSavedJobRemote,
-} from "@/lib/api";
+import { deleteSavedJobRemote, errorMessage, fetchSavedJobs, patchSavedJobRemote } from "@/lib/api";
 import { formatDeadline } from "@/lib/results";
 import { useRecruitmentStore } from "@/lib/store";
-import {
-  isSupabaseConfigured,
-  signInWithPassword,
-  signUpWithPassword,
-} from "@/lib/supabase-auth";
+import { isSupabaseConfigured, signInWithPassword, signUpWithPassword } from "@/lib/supabase-auth";
 import type { SavedJobStatus } from "@/lib/types";
-import { ArrowLeftIcon, ExternalLinkIcon, LogInIcon, LogOutIcon, Trash2Icon } from "lucide-react";
 
 const STATUSES: SavedJobStatus[] = ["saved", "applied", "interviewing", "offer", "rejected"];
 
@@ -106,7 +98,7 @@ export function TrackerView({ onBack }: { onBack: () => void }) {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="text-2xl font-semibold">{t.trackerTitle}</h2>
-          <p className="text-muted-foreground text-sm">
+          <p className="text-sm text-muted-foreground">
             {authEmail
               ? `Synced with account: ${authEmail}`
               : "Session-only tracker (no browser storage). Sign in when Supabase is configured to sync across devices."}
@@ -184,7 +176,7 @@ export function TrackerView({ onBack }: { onBack: () => void }) {
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
         {STATUSES.map((status) => (
           <Card key={status} className="px-4 py-3">
-            <div className="text-muted-foreground text-[11px] uppercase">
+            <div className="text-[11px] text-muted-foreground uppercase">
               {statusLabels[status]}
             </div>
             <div className="text-xl font-semibold">
@@ -196,7 +188,7 @@ export function TrackerView({ onBack }: { onBack: () => void }) {
 
       {savedJobs.length === 0 ? (
         <Card className="p-8 text-center">
-          <p className="text-muted-foreground text-sm">{t.trackerEmpty}</p>
+          <p className="text-sm text-muted-foreground">{t.trackerEmpty}</p>
         </Card>
       ) : (
         <div className="space-y-3">
@@ -210,7 +202,7 @@ export function TrackerView({ onBack }: { onBack: () => void }) {
                       <Badge variant="secondary">{Math.round(job.match_score)}% fit</Badge>
                     )}
                   </div>
-                  <p className="text-muted-foreground text-xs">
+                  <p className="text-xs text-muted-foreground">
                     {job.company || "Company not listed"}
                     {job.location ? ` · ${job.location}` : ""}
                     {job.deadline ? ` · Deadline: ${formatDeadline(job.deadline)}` : ""}
@@ -221,7 +213,7 @@ export function TrackerView({ onBack }: { onBack: () => void }) {
                     items={STATUSES.map((s) => ({ label: statusLabels[s], value: s }))}
                     value={job.status}
                     onValueChange={(val) => {
-                      if (val) void handleStatusChange(job.job_id, val as SavedJobStatus);
+                      if (val) void handleStatusChange(job.job_id, val);
                     }}
                   >
                     <SelectTrigger className="w-36">

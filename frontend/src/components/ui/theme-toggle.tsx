@@ -1,7 +1,8 @@
-import { useTheme } from "@/components/theme-provider";
-import { cn } from "@/lib/utils";
 import { MonitorIcon, MoonIcon, SunIcon } from "lucide-react";
 import { memo } from "react";
+
+import { useTheme } from "@/components/theme-provider";
+import { cn } from "@/lib/utils";
 
 export const ThemeToggle = memo(function ThemeToggle() {
   const { theme, setTheme } = useTheme();
@@ -13,7 +14,7 @@ export const ThemeToggle = memo(function ThemeToggle() {
   ] as const;
 
   return (
-    <div className="bg-muted flex items-center gap-0.5 rounded-sm p-1">
+    <div className="flex items-center gap-0.5 rounded-sm bg-muted p-1">
       {options.map(({ value, label, icon: Icon }) => {
         const active = theme === value;
 
@@ -25,7 +26,7 @@ export const ThemeToggle = memo(function ThemeToggle() {
             className={cn(
               "item-center flex rounded p-1",
               active
-                ? "bg-background dark:bg-border text-foreground shadow-sm"
+                ? "bg-background text-foreground shadow-sm dark:bg-border"
                 : "text-muted-foreground hover:bg-background/50",
             )}
           >

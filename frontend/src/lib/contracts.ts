@@ -34,7 +34,8 @@ export function readCV(value: unknown): CVData {
       (entry) =>
         isRecord(entry) &&
         hasStrings(entry, ["type", "title", "company", "start_date", "end_date", "description"]) &&
-        ["job", "internship", "freelance", "project"].includes(entry.type as string) &&
+        typeof entry.type === "string" &&
+        ["job", "internship", "freelance", "project"].includes(entry.type) &&
         strings(entry.tech),
     )
   )
@@ -46,6 +47,7 @@ export function readCV(value: unknown): CVData {
     )
   )
     invalidResponse();
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Validated against the wire contract above.
   return value as unknown as CVData;
 }
 
@@ -55,7 +57,8 @@ export function readMatches(value: unknown): MatchResponse {
     !Array.isArray(value.matches) ||
     !strings(value.warnings) ||
     !hasStrings(value, ["snapshot_version", "score_version"]) ||
-    !ALLOWED_SCORE_VERSIONS.has(value.score_version as string)
+    typeof value.score_version !== "string" ||
+    !ALLOWED_SCORE_VERSIONS.has(value.score_version)
   )
     invalidResponse();
   if (
@@ -89,6 +92,7 @@ export function readMatches(value: unknown): MatchResponse {
     )
       invalidResponse();
   }
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Validated against the wire contract above.
   return value as unknown as MatchResponse;
 }
 
@@ -104,5 +108,6 @@ export function readHealth(value: unknown): Health {
     typeof value.snapshot.fresh !== "boolean"
   )
     invalidResponse();
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Validated against the wire contract above.
   return value as unknown as Health;
 }

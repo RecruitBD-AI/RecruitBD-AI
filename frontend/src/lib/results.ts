@@ -2,7 +2,7 @@ import type { JobMatch, SortBy } from "./types";
 
 export function sortMatches(matches: JobMatch[], sortBy: SortBy): JobMatch[] {
   const key = { skill: "skill_match", exp: "experience_match", edu: "education_match" };
-  return [...matches].sort((a, b) => {
+  return matches.toSorted((a, b) => {
     const left = sortBy === "score" ? a.final_score : a.breakdown[key[sortBy]];
     const right = sortBy === "score" ? b.final_score : b.breakdown[key[sortBy]];
     if (left == null && right == null) return b.final_score - a.final_score;

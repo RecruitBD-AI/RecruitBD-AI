@@ -1,6 +1,7 @@
+import { LoaderCircleIcon } from "lucide-react";
+
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { LoaderCircleIcon } from "lucide-react";
 
 export function ProgressView({
   type,
@@ -12,7 +13,7 @@ export function ProgressView({
   return (
     <Card className="mx-auto max-w-150" aria-busy="true">
       <CardHeader className="text-center">
-        <LoaderCircleIcon className="text-primary mx-auto size-10 animate-spin" />
+        <LoaderCircleIcon className="mx-auto size-10 animate-spin text-primary" />
         <CardTitle>{type === "parse" ? "Parsing your CV…" : "Finding matches…"}</CardTitle>
         <CardDescription role="status">
           {type === "parse"

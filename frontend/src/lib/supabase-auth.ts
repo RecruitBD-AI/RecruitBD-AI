@@ -23,7 +23,10 @@ export async function signInWithPassword(email: string, password: string): Promi
   return { accessToken: body.access_token, email: body.user?.email || email };
 }
 
-export async function signUpWithPassword(email: string, password: string): Promise<AuthSession | null> {
+export async function signUpWithPassword(
+  email: string,
+  password: string,
+): Promise<AuthSession | null> {
   if (!isSupabaseConfigured) throw new Error("Supabase auth is not configured.");
   const res = await fetch(`${SUPABASE_URL}/auth/v1/signup`, {
     method: "POST",
