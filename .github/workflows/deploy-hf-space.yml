@@ -39,6 +39,18 @@ jobs:
         with:
           version: "0.13.16"
 
+      - name: Check Space dependencies with the platform's Gradio extras
+        if: steps.auth.outputs.configured == 'true'
+        run: |
+          uv pip compile requirements.txt - --python-version 3.12 --python-platform linux --quiet <<'EOF'
+          gradio[oauth,mcp]==6.34.0
+          spaces==0.52.1
+          torch==2.13.0
+          uvicorn>=0.14.0
+          websockets>=10.4
+          requests
+          EOF
+
       - name: Sync backend files to Hugging Face Space
         if: steps.auth.outputs.configured == 'true'
         env:
