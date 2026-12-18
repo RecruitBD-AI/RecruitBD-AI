@@ -31,7 +31,7 @@ jobs:
       - uses: astral-sh/setup-uv@08807647e7069bb48b6ef5acd8ec9567f424441b
         with:
           version: "0.13.16"
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         with:
           path: /home/runner/.cache/huggingface/hub
           key: recruitbd-model-${{ vars.MODEL_REVISION }}-${{ hashFiles('uv.lock') }}
@@ -51,7 +51,15 @@ jobs:
       - name: Scrape and build a validated snapshot
         id: build
         run: |
-          uv run --locked --group index python -m backend.scraper --output backend/data/jobs.csv
+          # Reuse successful rows in this runner's CSV after a source outage.
+          for attempt in 1 2 3; do
+            if uv run --locked --group index python -m backend.scraper --output backend/data/jobs.csv; then
+              break
+            fi
+            if [ "$attempt" -eq 3 ]; then exit 1; fi
+            echo "::warning::Scrape failed; retrying after a cooldown."
+            sleep "$((attempt * 300))"
+          done
           BUILD_ID="index-$(date -u +%Y%m%dT%H%M%SZ)-${GITHUB_RUN_ID}"
           echo "BUILD_ID=$BUILD_ID" >> "$GITHUB_ENV"
           mkdir -p work

@@ -118,6 +118,37 @@ def test_scrape_skips_early_access_and_unavailable_jobs_without_aborting(tmp_pat
     assert rows[0]["job_title"] == "Backend Engineer"
 
 
+def test_scrape_checkpoints_after_outage_and_resumes_missing_rows(tmp_path, monkeypatch):
+    calls = []
+    outage = True
+
+    def handler(request):
+        if request.url.path.endswith("GetJobSearch"):
+            return httpx.Response(
+                200, json={"statuscode": "1", "common": {"totalpages": 1}, "data": [{"Jobid": i} for i in range(4)]}
+            )
+        job_id = request.url.params["jobID"]
+        calls.append(job_id)
+        if outage and job_id != "0":
+            return httpx.Response(403)
+        return httpx.Response(200, json={"statuscode": "0", "data": [{"JobId": job_id}]})
+
+    client = httpx.AsyncClient
+    monkeypatch.setattr(scraper.httpx, "AsyncClient", lambda **kw: client(transport=httpx.MockTransport(handler), **kw))
+    monkeypatch.setattr(scraper, "MAX_CONSECUTIVE_ERRORS", 2)
+    monkeypatch.setattr(scraper, "DETAIL_CONCURRENCY", 1)
+    output = tmp_path / "jobs.csv"
+    with pytest.raises(RuntimeError, match="saved 1 rows"):
+        asyncio.run(scrape(output))
+    assert calls == ["0", "1", "2"]
+
+    outage = False
+    calls.clear()
+    asyncio.run(scrape(output))
+    assert calls == ["1", "2", "3"]
+    assert set(scraper._load_existing_rows(output)) == {"0", "1", "2", "3"}
+
+
 def test_scrape_reuses_existing_csv_and_raises_when_all_fail(tmp_path, monkeypatch):
     output = tmp_path / "jobs.csv"
     cached_row = {field: "" for field in EXPECTED_FIELDS}

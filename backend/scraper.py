@@ -11,7 +11,8 @@ from .progress import ProgressReporter
 
 LIST_URL = "https://gateway.bdjobs.com/recruitment-account-test/api/JobSearch/GetJobSearch"
 DETAIL_URL = "https://gateway.bdjobs.com/ActtivejobsTest/api/JobSubsystem/jobDetails"
-DETAIL_CONCURRENCY = 16
+DETAIL_CONCURRENCY = 6
+MAX_CONSECUTIVE_ERRORS = 64
 LIST_BATCH_SIZE = 8
 
 FIELD_MAPPINGS = {
@@ -165,11 +166,13 @@ async def scrape(output: Path, limit: int | None = None) -> None:
             iterator = iter(to_fetch)
             completed = 0
             new_rows = 0
+            consecutive_errors = 0
             detail_progress = ProgressReporter("Fetching job details", len(to_fetch))
 
             async def worker():
-                nonlocal skipped, errors, completed, new_rows
-                while (job_id := next(iterator, None)) is not None:
+                nonlocal skipped, errors, completed, new_rows, consecutive_errors
+                while consecutive_errors < MAX_CONSECUTIVE_ERRORS and (job_id := next(iterator, None)) is not None:
+                    error = None
                     try:
                         response = await fetch(client, DETAIL_URL, {"jobID": job_id})
                         if str(response.get("statuscode")) != "0" or not response.get("data"):
@@ -183,9 +186,16 @@ async def scrape(output: Path, limit: int | None = None) -> None:
                         if exc.response.status_code in (404, 410):
                             skipped += 1
                         else:
-                            errors += 1
-                    except (httpx.HTTPError, ValueError, KeyError):
+                            error = f"HTTP {exc.response.status_code}"
+                    except (httpx.HTTPError, ValueError, KeyError) as exc:
+                        error = type(exc).__name__
+                    if error:
                         errors += 1
+                        consecutive_errors += 1
+                        if errors == 1 or errors % 50 == 0:
+                            print(f"Job detail request failed: {error} ({errors} errors)", flush=True)
+                    elif consecutive_errors < MAX_CONSECUTIVE_ERRORS:
+                        consecutive_errors = 0
                     completed += 1
                     status_parts = []
                     if skipped:
@@ -195,6 +205,10 @@ async def scrape(output: Path, limit: int | None = None) -> None:
                     detail_progress.update(completed, ", ".join(status_parts))
 
             await asyncio.gather(*(worker() for _ in range(min(DETAIL_CONCURRENCY, len(to_fetch)))))
+            if completed < len(to_fetch):
+                if rows:
+                    _write_rows_atomic(output, rows)
+                raise RuntimeError(f"Repeated job detail failures; saved {len(rows)} rows for retry")
             detail_progress.finish()
 
         if not rows:
