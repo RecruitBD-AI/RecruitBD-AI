@@ -19,6 +19,7 @@ import {
   SelectContent,
   SelectGroup,
   SelectItem,
+  SelectLabel,
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
@@ -141,8 +142,9 @@ export function MatchSettings({ onMatch }: { onMatch: () => void }) {
                     }
                   </SelectValue>
                 </SelectTrigger>
-                <SelectContent alignItemWithTrigger={false} side="bottom" className="max-h-60">
+                <SelectContent>
                   <SelectGroup>
+                    <SelectLabel>{t.preferredLocations}</SelectLabel>
                     {locationOptions.map((item) => (
                       <SelectItem key={item.value} value={item.value}>
                         {item.label}

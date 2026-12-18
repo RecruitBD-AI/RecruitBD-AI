@@ -113,7 +113,7 @@ export function ProfileEditor({ cv, onDone }: { cv: CVData; onDone: () => void }
               <SelectTrigger id="profile-location" className="w-full">
                 <SelectValue />
               </SelectTrigger>
-              <SelectContent alignItemWithTrigger={false} side="bottom" className="max-h-60">
+              <SelectContent>
                 <SelectGroup>
                   {locationItems.map((item) => (
                     <SelectItem key={item.label} value={item.value}>
