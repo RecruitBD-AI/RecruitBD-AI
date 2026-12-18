@@ -13,6 +13,7 @@ permissions:
 
 jobs:
   publish:
+    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -25,6 +26,8 @@ jobs:
       OPENBLAS_NUM_THREADS: "1"
     steps:
       - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
       - uses: astral-sh/setup-uv@08807647e7069bb48b6ef5acd8ec9567f424441b
         with:
           version: "0.13.16"
@@ -46,6 +49,7 @@ jobs:
       - name: Prepare the same encoder used by the API
         run: uv run --locked --group index python -m scripts.prepare_model --revision "$MODEL_REVISION" --output backend/models/embedding
       - name: Scrape and build a validated snapshot
+        id: build
         run: |
           uv run --locked --group index python -m backend.scraper --output backend/data/jobs.csv
           BUILD_ID="index-$(date -u +%Y%m%dT%H%M%SZ)-${GITHUB_RUN_ID}"
@@ -57,12 +61,22 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$BUILD_ID" work/snapshot.zip --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "$BUILD_ID" --notes "Validated RecruitBD index snapshot."
+          # Tag the current default branch tip. The build SHA can be behind
+          # workflow changes by the time the scrape finishes.
+          gh release create "$BUILD_ID" work/snapshot.zip --repo "$GITHUB_REPOSITORY" \
+            --title "$BUILD_ID" --notes "Validated RecruitBD index snapshot built from $GITHUB_SHA."
           URL="https://github.com/${GITHUB_REPOSITORY}/releases/download/${BUILD_ID}/snapshot.zip"
           uv run --locked python -m scripts.publish_pointer --archive work/snapshot.zip --build-id "$BUILD_ID" --url "$URL" --output artifacts/latest.json
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git add artifacts/latest.json
           git commit -m "chore: publish RecruitBD snapshot $BUILD_ID"
-          git push
-# Validate a manual v2 publication before merging this branch into the default branch.
+          git pull --rebase origin "$GITHUB_REF_NAME"
+          git push origin "HEAD:$GITHUB_REF_NAME"
+      - name: Keep the validated snapshot if publication fails
+        if: failure() && steps.build.outcome == 'success'
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ env.BUILD_ID }}
+          path: work/snapshot.zip
+          retention-days: 2
