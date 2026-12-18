@@ -1,6 +1,6 @@
-FROM python:3.13-slim AS dependencies
+FROM python:3.14-slim AS dependencies
 WORKDIR /app
-RUN pip install --no-cache-dir uv==0.12.22
+RUN pip install --no-cache-dir uv==0.13.16
 COPY pyproject.toml uv.lock ./
 RUN uv sync --locked --no-dev --no-install-project
 
@@ -18,7 +18,7 @@ COPY scripts ./scripts
 COPY README.md ./README.md
 RUN uv sync --locked --no-dev
 
-FROM python:3.13-slim AS runtime
+FROM python:3.14-slim AS runtime
 WORKDIR /app
 ENV PATH="/app/.venv/bin:$PATH" \
     PYTHONUNBUFFERED=1 \

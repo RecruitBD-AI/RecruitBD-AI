@@ -3,34 +3,34 @@ name = "recruitbd-ai"
 version = "0.1.0"
 description = "RecruitBD AI is a AI-powered CV parser and job matching tool."
 readme = "README.md"
-requires-python = ">=3.13,<3.14"
+requires-python = ">=3.13,<3.15"
 authors = [{ name = "Md. Iftakhar Awal Chowdhury", email = "iftakhar.awal@gmail.com" }]
 dependencies = [
-    "fastapi>=0.142.2",
-    "httpx>=0.28.1,<0.29",
-    "python-multipart>=0.0.29,<0.1",
-    "tzdata>=2026.1",
-    "google-genai>=2.27.0",
-    "numpy>=2.5.3",
-    "onnxruntime>=1.30.0,<1.31",
-    "pdfplumber>=0.11.10",
-    "pydantic>=2.13.5",
-    "pydantic-settings>=2.15.0",
+    "fastapi>=0.168.3",
+    "httpx>=0.29.0,<0.30",
+    "python-multipart>=0.0.37,<0.1",
+    "tzdata>=2026.6",
+    "google-genai>=3.11.1,<4",
+    "numpy>=2.5.5",
+    "onnxruntime>=1.32.0,<1.33",
+    "pdfplumber>=0.11.11",
+    "pydantic>=2.14.4",
+    "pydantic-settings>=2.16.4",
     "python-docx>=1.2.0",
-    "tokenizers>=0.23.2,<0.24",
-    "uvicorn>=0.47.0,<0.48",
+    "tokenizers>=0.23.3,<0.24",
+    "uvicorn>=0.58.0,<0.59",
 ]
 
 [project.scripts]
 recruitbd-ai = "backend.main:main"
 
 [build-system]
-requires = ["uv_build>=0.12.22,<0.13.0"]
+requires = ["uv_build>=0.13.16,<0.14.0"]
 build-backend = "uv_build"
 
 [dependency-groups]
-dev = ["pytest>=9.0.3,<10", "ruff>=0.15.12,<0.16", "psutil>=7,<8"]
-index = ["beautifulsoup4>=4.13,<5", "huggingface-hub>=0.34,<2", "fastembed>=0.8.0,<0.9"]
+dev = ["pytest>=9.2.0,<10", "ruff>=0.17.8,<0.18", "psutil>=7,<8"]
+index = ["beautifulsoup4>=4.15,<5", "huggingface-hub>=2.4,<3", "fastembed>=0.10.0,<0.11"]
 ocr = ["rapidocr-onnxruntime>=1.4,<2"]
 ml = [
     "lightgbm>=4.6,<5",
@@ -38,7 +38,7 @@ ml = [
     "onnxmltools>=1.13,<2",
     "onnx>=1.17,<2",
     "sentence-transformers>=4.0,<6",
-    "datasets>=3.0,<5",
+    "datasets>=5.2.0,<6",
 ]
 
 [tool.pytest.ini_options]

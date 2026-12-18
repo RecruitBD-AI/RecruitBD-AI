@@ -17,7 +17,7 @@ RecruitBD-AI parses CVs (PDF, DOCX, scanned PDFs, and images) and ranks active B
 
 ## Backend Setup
 
-Run from the repository root with Python 3.13 and `uv`. Runs fully offline by default (`CV_PARSER_PROVIDER=local`, `ADVISOR_PROVIDER=local`) with zero API keys required:
+Run from the repository root with Python 3.14 (3.13 also supported) and `uv`. Runs fully offline by default (`CV_PARSER_PROVIDER=local`, `ADVISOR_PROVIDER=local`) with zero API keys required:
 
 ```bash
 uv sync --locked --group dev --group index
@@ -26,6 +26,8 @@ uv run --locked recruitbd-ai
 ```
 
 `scripts.setup_local` copies `.env.example` to `.env` (if missing), prepares the pinned embedding model, scrapes 200 active jobs, and builds/activates a local snapshot. Pass `--skip-scrape` to reuse an existing `backend/data/jobs.csv`, or `--reload` on `recruitbd-ai` for development auto-reload.
+
+After an ONNX Runtime or tokenizers upgrade, back up `backend/models/embedding` and run `uv run --locked --group index python -m scripts.setup_local --force-model` to rebuild the versioned bundle and index. This replaces the existing model directory.
 
 Validation:
 

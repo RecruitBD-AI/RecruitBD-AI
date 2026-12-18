@@ -37,7 +37,7 @@ jobs:
       - uses: astral-sh/setup-uv@08807647e7069bb48b6ef5acd8ec9567f424441b
         if: steps.auth.outputs.configured == 'true'
         with:
-          version: "0.12.22"
+          version: "0.13.16"
 
       - name: Sync backend files to Hugging Face Space
         if: steps.auth.outputs.configured == 'true'

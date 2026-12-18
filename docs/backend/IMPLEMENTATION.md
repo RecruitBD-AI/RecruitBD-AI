@@ -33,7 +33,7 @@ tests/
 
 ## Local setup
 
-Use Python 3.13 and `uv` (0.12.22). By default, RecruitBD-AI runs fully offline with zero API keys (`CV_PARSER_PROVIDER=local`, `ADVISOR_PROVIDER=local`):
+Use Python 3.14 (3.13 also supported) and `uv` (0.13.16). By default, RecruitBD-AI runs fully offline with zero API keys (`CV_PARSER_PROVIDER=local`, `ADVISOR_PROVIDER=local`):
 
 ```bash
 uv sync --locked --group dev --group index
