@@ -1,0 +1,75 @@
+name: Deploy backend to HF Space
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "app.py"
+      - "requirements.txt"
+      - "backend/**"
+      - "scripts/**"
+      - ".github/workflows/deploy-hf-space.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: .
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Check Hugging Face token
+        id: auth
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+        run: |
+          if [ -z "$HF_TOKEN" ]; then
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            echo "HF_TOKEN secret is not configured; skipping Space sync."
+          else
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: astral-sh/setup-uv@08807647e7069bb48b6ef5acd8ec9567f424441b
+        if: steps.auth.outputs.configured == 'true'
+        with:
+          version: "0.12.22"
+
+      - name: Sync backend files to Hugging Face Space
+        if: steps.auth.outputs.configured == 'true'
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+        run: |
+          uvx --from huggingface-hub python -c '
+          import os
+          from huggingface_hub import HfApi
+
+          sha = os.environ.get("GITHUB_SHA", "main")[:7]
+          api = HfApi(token=os.environ["HF_TOKEN"])
+          api.upload_folder(
+              folder_path=".",
+              repo_id="AtifChy/RecruitBD-AI",
+              repo_type="space",
+              allow_patterns=[
+                  "app.py",
+                  "requirements.txt",
+                  "backend/**",
+                  "scripts/**",
+              ],
+              ignore_patterns=[
+                  "backend/data/*.csv",
+                  "backend/data/*.tmp",
+                  "backend/index/**",
+                  "backend/models/**",
+                  "backend/sample/**",
+                  "backend/.*",
+                  "**/__pycache__/**",
+                  "**/*.pyc",
+              ],
+              commit_message=f"chore: sync backend from {sha}",
+          )
+          '
