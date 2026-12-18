@@ -59,6 +59,8 @@ def ensure_jobs_csv(csv_path: Path, limit: int, skip_scrape: bool = False, scrap
             raise FileNotFoundError(f"CSV not found at {csv_path}; run without --skip-scrape first")
         print(f"Reusing existing jobs CSV at {csv_path}")
         return csv_path
+    scope = f"up to {limit}" if limit > 0 else "all"
+    print(f"Scraping {scope} active jobs into {csv_path}...", flush=True)
     asyncio.run(scrape_fn(csv_path, limit=limit if limit > 0 else None))
     return csv_path
 
@@ -71,6 +73,7 @@ def build_and_activate_snapshot(
     encoder_factory=ONNXEncoder,
 ) -> tuple[str, int]:
     """Build a verified index snapshot from csv_path and atomically activate it."""
+    print(f"Normalizing jobs from {csv_path}...", flush=True)
     with csv_path.open(encoding="utf-8", newline="") as f:
         rows = list(csv.DictReader(f))
     jobs, _stats = normalize_rows(rows, bd_today())
@@ -85,8 +88,10 @@ def build_and_activate_snapshot(
         if (index_dir / "snapshots" / resolved_id).exists():
             resolved_id = f"{resolved_id}-{uuid.uuid4().hex[:6]}"
     snapshot_dir = index_dir / "snapshots" / resolved_id
+    print(f"Normalized {len(jobs)} active jobs; loading embedding model from {model_dir}...", flush=True)
     encoder = encoder_factory(model_dir)
     build_snapshot(jobs, encoder, snapshot_dir, resolved_id)
+    print(f"Activating snapshot {resolved_id}...", flush=True)
     store = IndexStore(index_dir, encoder.spec)
     store.activate(snapshot_dir)
     store.cleanup(keep=2)

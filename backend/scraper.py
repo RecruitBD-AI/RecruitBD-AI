@@ -7,8 +7,30 @@ from pathlib import Path
 
 import httpx
 
+from .progress import ProgressReporter
+
 LIST_URL = "https://gateway.bdjobs.com/recruitment-account-test/api/JobSearch/GetJobSearch"
 DETAIL_URL = "https://gateway.bdjobs.com/ActtivejobsTest/api/JobSubsystem/jobDetails"
+DETAIL_CONCURRENCY = 16
+LIST_BATCH_SIZE = 8
+
+FIELD_MAPPINGS = {
+    "job_id": "JobId",
+    "job_title": "JobTitle",
+    "company_name": "CompnayName",
+    "location": "JobLocation",
+    "deadline": "Deadline",
+    "job_description": "JobDescription",
+    "job_nature": "JobNature",
+    "job_workplace": "JobWorkPlace",
+    "education_requirements": "EducationRequirements",
+    "skills_required": "SkillsRequired",
+    "experience": "Experience",
+    "additional_requirements": "AdditionJobRequirements",
+    "salary_range": "JobSalaryRange",
+    "salary_max": "JobSalaryMaxSalary",
+}
+EXPECTED_FIELDS = tuple(sorted(FIELD_MAPPINGS))
 
 
 def clean(value) -> str:
@@ -19,23 +41,17 @@ def clean(value) -> str:
 
 def adapt(detail: dict) -> dict:
     # Only verified source keys are used; additional-requirement fallback is in the indexer.
-    mappings = {
-        "job_id": "JobId",
-        "job_title": "JobTitle",
-        "company_name": "CompnayName",
-        "location": "JobLocation",
-        "deadline": "Deadline",
-        "job_description": "JobDescription",
-        "job_nature": "JobNature",
-        "job_workplace": "JobWorkPlace",
-        "education_requirements": "EducationRequirements",
-        "skills_required": "SkillsRequired",
-        "experience": "Experience",
-        "additional_requirements": "AdditionJobRequirements",
-        "salary_range": "JobSalaryRange",
-        "salary_max": "JobSalaryMaxSalary",
-    }
-    return {destination: clean(detail.get(source)) for destination, source in mappings.items()}
+    return {destination: clean(detail.get(source)) for destination, source in FIELD_MAPPINGS.items()}
+
+
+def _retry_delay(attempt: int, response: httpx.Response | None = None) -> float:
+    if response is not None and response.status_code == 429:
+        retry_after = response.headers.get("Retry-After", "").strip()
+        try:
+            return max(0.0, min(float(retry_after), 10.0))
+        except ValueError:
+            pass
+    return min(0.5 * (2**attempt), 4.0)
 
 
 async def fetch(client: httpx.AsyncClient, url: str, params: dict) -> dict:
@@ -44,17 +60,52 @@ async def fetch(client: httpx.AsyncClient, url: str, params: dict) -> dict:
             response = await client.get(url, params=params)
             response.raise_for_status()
             return response.json()
-        except (httpx.HTTPError, ValueError):
+        except httpx.HTTPStatusError as exc:
+            status = exc.response.status_code
+            if status != 429 and status < 500:
+                raise
             if attempt == 3:
                 raise
-            await asyncio.sleep(min(2**attempt, 8))
+            await asyncio.sleep(_retry_delay(attempt, exc.response))
+        except (httpx.TransportError, ValueError):
+            if attempt == 3:
+                raise
+            await asyncio.sleep(_retry_delay(attempt))
     raise RuntimeError("Unreachable")
 
 
+def _load_existing_rows(output: Path) -> dict[str, dict]:
+    if not output.is_file():
+        return {}
+    try:
+        with output.open(encoding="utf-8", newline="") as f:
+            reader = csv.DictReader(f)
+            if not reader.fieldnames or not set(EXPECTED_FIELDS).issubset(reader.fieldnames):
+                return {}
+            return {
+                row["job_id"]: {field: row[field] for field in EXPECTED_FIELDS} for row in reader if row.get("job_id")
+            }
+    except (OSError, csv.Error, KeyError, ValueError):
+        return {}
+
+
+def _write_rows_atomic(output: Path, rows: list[dict]) -> None:
+    output.parent.mkdir(parents=True, exist_ok=True)
+    temporary = output.with_suffix(".tmp")
+    with temporary.open("w", encoding="utf-8", newline="") as f:
+        writer = csv.DictWriter(f, fieldnames=list(EXPECTED_FIELDS))
+        writer.writeheader()
+        writer.writerows(sorted(rows, key=lambda r: r["job_id"]))
+    temporary.replace(output)
+
+
 async def scrape(output: Path, limit: int | None = None) -> None:
+    timeout = httpx.Timeout(10.0, connect=5.0)
+    limits = httpx.Limits(max_connections=DETAIL_CONCURRENCY, max_keepalive_connections=DETAIL_CONCURRENCY)
     async with httpx.AsyncClient(
-        timeout=20, limits=httpx.Limits(max_connections=4), headers={"User-Agent": "RecruitBD-indexer/2.0"}
+        timeout=timeout, limits=limits, headers={"User-Agent": "RecruitBD-indexer/2.0"}
     ) as client:
+        print("Fetching job listings (page 1)...", flush=True)
         initial = await fetch(client, LIST_URL, {"isPro": 1, "rpp": 50, "pg": 1})
         if str(initial.get("statuscode")) != "1":
             raise ValueError("Listing API schema/status changed")
@@ -62,56 +113,96 @@ async def scrape(output: Path, limit: int | None = None) -> None:
         if not 1 <= pages <= 1000:
             raise ValueError("Unexpected listing page count")
         ids = set()
+        early_access_skipped = 0
 
         def collect(page):
+            nonlocal early_access_skipped
             if str(page.get("statuscode")) != "1":
                 raise ValueError("A listing page failed")
             for item in page.get("data", []) + page.get("premiumData", []):
+                if item.get("isEarlyAccess"):
+                    early_access_skipped += 1
+                    continue
                 ids.add(str(item["Jobid"]))
 
         collect(initial)
         max_pages = min(pages, max(1, (limit // 40) + 1)) if limit else pages
-        for start in range(2, max_pages + 1, 4):
-            responses = await asyncio.gather(
-                *(
-                    fetch(client, LIST_URL, {"isPro": 1, "rpp": 50, "pg": page})
-                    for page in range(start, min(start + 4, max_pages + 1))
+        if max_pages > 1:
+            listing_progress = ProgressReporter("Listing pages", max_pages)
+            listing_progress.update(1, f"{len(ids)} job IDs")
+            for start in range(2, max_pages + 1, LIST_BATCH_SIZE):
+                batch_end = min(start + LIST_BATCH_SIZE - 1, max_pages)
+                responses = await asyncio.gather(
+                    *(
+                        fetch(client, LIST_URL, {"isPro": 1, "rpp": 50, "pg": page})
+                        for page in range(start, batch_end + 1)
+                    )
                 )
-            )
-            for response in responses:
-                collect(response)
-            if limit and len(ids) >= limit:
-                break
+                for response in responses:
+                    collect(response)
+                listing_progress.update(batch_end, f"{len(ids)} job IDs")
+                if limit and len(ids) >= limit:
+                    break
+            listing_progress.finish()
         if not ids or len(ids) > 20_000:
             raise ValueError("Unexpected job ID count")
         selected = sorted(ids)[:limit] if limit else sorted(ids)
-        iterator = iter(selected)
-        rows = []
-        failures = 0
+        existing = _load_existing_rows(output)
+        rows = [existing[jid] for jid in selected if jid in existing]
+        reused = len(rows)
+        to_fetch = [jid for jid in selected if jid not in existing]
+        notes = []
+        if early_access_skipped:
+            notes.append(f"skipped {early_access_skipped} early-access")
+        if reused:
+            notes.append(f"reusing {reused} cached")
+        note_text = f" ({', '.join(notes)})" if notes else ""
+        print(f"Collected {len(selected)} job IDs{note_text}; fetching {len(to_fetch)} job details...", flush=True)
 
-        async def worker():
-            nonlocal failures
-            while (job_id := next(iterator, None)) is not None:
-                try:
-                    response = await fetch(client, DETAIL_URL, {"jobID": job_id})
-                    if str(response.get("statuscode")) != "0" or not response.get("data"):
-                        raise ValueError("Missing job details")
-                    rows.append(adapt(response["data"][0]))
-                except (httpx.HTTPError, ValueError, KeyError):
-                    failures += 1
-                await asyncio.sleep(0.25)
+        skipped = 0
+        errors = 0
+        if to_fetch:
+            iterator = iter(to_fetch)
+            completed = 0
+            new_rows = 0
+            detail_progress = ProgressReporter("Fetching job details", len(to_fetch))
 
-        await asyncio.gather(*(worker() for _ in range(4)))
-        if failures / len(selected) > 0.05 or not rows:
-            raise ValueError("Too many detail failures; retain the previous snapshot")
-    output.parent.mkdir(parents=True, exist_ok=True)
-    temporary = output.with_suffix(".tmp")
-    with temporary.open("w", encoding="utf-8", newline="") as f:
-        writer = csv.DictWriter(f, fieldnames=sorted(rows[0]))
-        writer.writeheader()
-        writer.writerows(sorted(rows, key=lambda r: r["job_id"]))
-    temporary.replace(output)
-    print(f"Fetched {len(rows)} unique job details; {failures} detail failures")
+            async def worker():
+                nonlocal skipped, errors, completed, new_rows
+                while (job_id := next(iterator, None)) is not None:
+                    try:
+                        response = await fetch(client, DETAIL_URL, {"jobID": job_id})
+                        if str(response.get("statuscode")) != "0" or not response.get("data"):
+                            skipped += 1
+                        else:
+                            rows.append(adapt(response["data"][0]))
+                            new_rows += 1
+                            if new_rows % 500 == 0:
+                                _write_rows_atomic(output, list(rows))
+                    except httpx.HTTPStatusError as exc:
+                        if exc.response.status_code in (404, 410):
+                            skipped += 1
+                        else:
+                            errors += 1
+                    except (httpx.HTTPError, ValueError, KeyError):
+                        errors += 1
+                    completed += 1
+                    status_parts = []
+                    if skipped:
+                        status_parts.append(f"{skipped} unavailable")
+                    if errors:
+                        status_parts.append(f"{errors} errors")
+                    detail_progress.update(completed, ", ".join(status_parts))
+
+            await asyncio.gather(*(worker() for _ in range(min(DETAIL_CONCURRENCY, len(to_fetch)))))
+            detail_progress.finish()
+
+        if not rows:
+            raise ValueError("No job details fetched; retain the previous snapshot")
+    _write_rows_atomic(output, rows)
+    print(
+        f"Fetched {len(rows)} unique job details ({reused} cached, {skipped} unavailable, {errors} errors)", flush=True
+    )
 
 
 if __name__ == "__main__":

@@ -6,14 +6,14 @@
   "scripts": {
     "dev": "vite",
     "build": "tsrs -b && vite build",
+    "start": "vite preview",
     "lint": "oxlint --fix",
     "lint:check": "oxlint",
     "fmt": "oxfmt",
     "fmt:check": "oxfmt --check",
     "typecheck": "tsrs -b --pretty false",
     "test": "bun test tests",
-    "api:types": "bun run scripts/generate-api-types.ts",
-    "preview": "vite preview"
+    "api:types": "bun run scripts/generate-api-types.ts"
   },
   "dependencies": {
     "@base-ui/react": "^1.9.0",

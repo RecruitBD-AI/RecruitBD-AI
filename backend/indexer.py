@@ -20,6 +20,7 @@ from .normalization import (
     required_years,
     split_skills,
 )
+from .progress import ProgressReporter
 from .schemas import FileDigest, Job, Manifest
 from .snapshots import load_snapshot
 
@@ -121,6 +122,7 @@ def build_snapshot(jobs: list[Job], encoder: Encoder, output: Path, build_id: st
         output / "embeddings.npy", mode="w+", dtype=np.float32, shape=(len(jobs), encoder.spec.dimension)
     )
     truncated = 0
+    encode_progress = ProgressReporter("Encoding jobs", len(jobs))
     for i, job in enumerate(jobs):
         if encoder.spec.passage_prefix:
             vector, limited = encoder.encode(job_text(job), is_query=False)
@@ -128,6 +130,8 @@ def build_snapshot(jobs: list[Job], encoder: Encoder, output: Path, build_id: st
             vector, limited = encoder.encode(job_text(job))
         array[i] = vector
         truncated += limited
+        encode_progress.update(i + 1)
+    encode_progress.finish()
     array.flush()
     del array
     files = {
