@@ -25,6 +25,8 @@ RecruitBD-AI uses a two-stage hybrid retrieval and ranking pipeline tailored to 
 
 ## 2. Training & Reproducibility Pipelines
 
+Step-by-step commands, hardware notes, dataset templates, and training results are in [TRAINING.md](TRAINING.md).
+
 | Component | CLI Script | Colab/Kaggle Notebook | Output Artifact |
 |---|---|---|---|
 | EN/BN Contrastive Pair Builder | `python -m ml.train_biencoder.build_pairs` | `ml/notebooks/train_biencoder_colab.ipynb` | `train/val/test.jsonl` (company-stratified, zero company leakage) |
@@ -42,7 +44,7 @@ RecruitBD-AI uses a two-stage hybrid retrieval and ranking pipeline tailored to 
 | Mode | Model / Size | Schema Pass | Hallucination-Free | Skill Recall | Mean Skill F1 | Headerless Exp/Edu Extraction | Median Latency (CPU) |
 |---|---|---:|---:|---:|---:|---|---:|
 | `local-rules` | Deterministic EN/BN rules (`0 MB`) | `100%` | `100%` | `100%` | `0.8523` | Fails without headers (`0 / 0`) | **`1.14 ms`** |
-| `local-onnx` | Dual-head `paraphrase-multilingual-MiniLM-L12-v2` INT8 ONNX (`112.7 MB`, trained 4 epochs BF16 on RTX 3070 over 4,500 EN/BN/Banglish CVs; held-out synthetic `test_line_macro_f1 = 1.0`, `test_ner_micro_f1 = 1.0`) | `100%` | `100%` | `100%` | `0.8523` | Recovers experience & education cleanly (`conf = 1.0`) | **`198.1 ms`** |
+| `local-onnx` | Dual-head `paraphrase-multilingual-MiniLM-L12-v2` INT8 ONNX (`112.7 MB`, v2: trained 3 epochs BF16 on an RTX 3070 over 5,000 EN/BN/Banglish and RenderCV-style CVs; held-out synthetic `test_line_macro_f1 = 1.0`, `test_ner_micro_f1 = 1.0`, which reflects template coverage and not real-world accuracy, see [TRAINING.md](TRAINING.md#14-results)) | `100%` | `100%` | `100%` | `0.8523` | Recovers experience & education cleanly (`conf = 1.0`) | **`198.1 ms`** |
 
 ### Local Serving Latency & Memory Probe (Live 49-Job Snapshot, Windows Host)
 - **Model**: `sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2` (384d INT8 ONNX)

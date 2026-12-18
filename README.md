@@ -37,7 +37,7 @@ Optional:
 - **Offline scanned-CV OCR**: `uv sync --locked --group ocr`
 - **Cloud Gemini escalation / advisor**: set `CV_PARSER_PROVIDER=hybrid`, `ADVISOR_PROVIDER=gemini`, and `GOOGLE_API_KEY` in `.env`
 
-See [docs/backend/IMPLEMENTATION.md](docs/backend/IMPLEMENTATION.md) for deployment & nightly snapshot details, [docs/ml/MODEL_CARD.md](docs/ml/MODEL_CARD.md) for ML training/evaluation workflows, and [backend/migrations/001_initial.sql](backend/migrations/001_initial.sql) for the optional Supabase Postgres + RLS schema.
+See [docs/backend/IMPLEMENTATION.md](docs/backend/IMPLEMENTATION.md) for deployment & nightly snapshot details, [docs/ml/TRAINING.md](docs/ml/TRAINING.md) for training the CV parser on your own GPU and building the job snapshot, [docs/ml/MODEL_CARD.md](docs/ml/MODEL_CARD.md) for ML evaluation workflows, and [backend/migrations/001_initial.sql](backend/migrations/001_initial.sql) for the optional Supabase Postgres + RLS schema.
 
 ## Frontend Setup
 
