@@ -1,3 +1,4 @@
+import gc
 import hashlib
 import json
 from pathlib import Path
@@ -57,13 +58,17 @@ class ONNXEncoder:
         options.intra_op_num_threads = threads
         options.inter_op_num_threads = 1
         options.enable_cpu_mem_arena = False
-        options.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
+        options.enable_mem_pattern = False
+        options.enable_mem_reuse = True
+        options.graph_optimization_level = ort.GraphOptimizationLevel.ORT_DISABLE_ALL
+        options.add_session_config_entry("session.set_denormal_as_zero", "1")
         model_file = manifest["model_file"]
         if model_file not in manifest["files"]:
             raise ValueError("The ONNX file must be covered by the bundle checksum")
         self.session = ort.InferenceSession(
             str(directory / model_file), sess_options=options, providers=["CPUExecutionProvider"]
         )
+        gc.collect()
         self.inputs = {item.name for item in self.session.get_inputs()}
         if not {"input_ids", "attention_mask"} <= self.inputs or not self.inputs <= {
             "input_ids",

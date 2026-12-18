@@ -5,7 +5,7 @@ COPY pyproject.toml uv.lock ./
 RUN uv sync --locked --no-dev --no-install-project
 
 FROM dependencies AS model-bundle
-ARG MODEL_REVISION
+ARG MODEL_REVISION=faf4aa4225822f3bc6376869cb1164e8e3feedd0
 COPY backend ./backend
 COPY scripts ./scripts
 COPY README.md ./README.md
@@ -25,7 +25,10 @@ ENV PATH="/app/.venv/bin:$PATH" \
     PYTHONDONTWRITEBYTECODE=1 \
     TOKENIZERS_PARALLELISM=false \
     OPENBLAS_NUM_THREADS=1 \
-    OMP_NUM_THREADS=2 \
+    OMP_NUM_THREADS=1 \
+    EMBEDDING_THREADS=1 \
+    MALLOC_ARENA_MAX=2 \
+    ORT_DISABLE_TELEMETRY=1 \
     HF_HUB_OFFLINE=1 \
     MODEL_DIR=/app/models/embedding \
     INDEX_DIR=/app/index
