@@ -3,6 +3,7 @@
 @import "shadcn/tailwind.css";
 @import "@fontsource-variable/outfit";
 @import "@fontsource/dm-serif-display";
+@import "@fontsource/dm-mono";
 @import "@fontsource-variable/anek-bangla";
 @import "@fontsource/tiro-bangla";
 
@@ -146,11 +147,22 @@
     }
   }
 
+  @keyframes progressIndeterminate {
+    0% {
+      transform: translateX(-100%);
+    }
+    100% {
+      transform: translateX(300%);
+    }
+  }
+
   --animate-fade-in-up: fadeInUp 0.35s ease both;
+  --animate-progress-indeterminate: progressIndeterminate 1.4s ease-in-out infinite;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .animate-fade-in-up {
+  .animate-fade-in-up,
+  .animate-progress-indeterminate {
     animation: none;
   }
 }

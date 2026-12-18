@@ -25,7 +25,7 @@ import { MatchSettings } from "@/components/views/MatchSettings";
 import { ProfileEditor } from "@/components/views/ProfileEditor";
 import { TRANSLATIONS } from "@/i18n/translations";
 import { useRecruitmentStore } from "@/lib/store";
-import type { CVData } from "@/lib/types";
+import type { CVData, ExperienceEntry } from "@/lib/types";
 import { splitList } from "@/lib/validation";
 
 interface ProfileViewProps {
@@ -71,7 +71,11 @@ const CORE_SKILLS = new Set([
 
 export function ProfileView({ cv, error, onMatch, onBack }: ProfileViewProps) {
   const isBlankProfile =
-    !cv.name && !cv.summary && cv.skills.length === 0 && cv.experience.length === 0;
+    !cv.name &&
+    !cv.summary &&
+    cv.skills.length === 0 &&
+    cv.experience.length === 0 &&
+    cv.education.length === 0;
   const [editing, setEditing] = useState(isBlankProfile);
   const [skillInput, setSkillInput] = useState("");
   const language = useRecruitmentStore((state) => state.language);
@@ -79,6 +83,10 @@ export function ProfileView({ cv, error, onMatch, onBack }: ProfileViewProps) {
   const educationIds = useRecruitmentStore((state) => state.educationIds);
   const update = useRecruitmentStore((state) => state.updateProfile);
   const t = TRANSLATIONS[language];
+
+  const indexedExperience = cv.experience.map((entry, idx) => ({ entry, idx }));
+  const workEntries = indexedExperience.filter(({ entry }) => entry.type !== "project");
+  const projectEntries = indexedExperience.filter(({ entry }) => entry.type === "project");
 
   const initials = (cv.name || "CV")
     .split(/\s+/)
@@ -106,7 +114,7 @@ export function ProfileView({ cv, error, onMatch, onBack }: ProfileViewProps) {
             </AvatarFallback>
           </Avatar>
           <div className="flex flex-col gap-1">
-            <h1 className="text-xl font-semibold tracking-tight text-foreground">
+            <h1 className="text-2xl font-semibold tracking-tight text-foreground">
               {cv.name || "Candidate profile"}
             </h1>
             <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted-foreground">
@@ -251,10 +259,10 @@ export function ProfileView({ cv, error, onMatch, onBack }: ProfileViewProps) {
                     <h2 className="text-sm font-semibold text-foreground">
                       Experience{" "}
                       <span className="text-muted-foreground tabular-nums">
-                        ({cv.experience.length})
+                        ({workEntries.length})
                       </span>
                     </h2>
-                    {cv.experience.length === 0 && (
+                    {workEntries.length === 0 && (
                       <Button
                         type="button"
                         variant="ghost"
@@ -266,48 +274,68 @@ export function ProfileView({ cv, error, onMatch, onBack }: ProfileViewProps) {
                       </Button>
                     )}
                   </div>
-                  {cv.experience.length === 0 ? (
+                  {workEntries.length === 0 ? (
                     <p className="text-sm text-muted-foreground">{t.noExperienceYet}</p>
                   ) : (
                     <div className="flex flex-col gap-4">
-                      {cv.experience.map((entry, idx) => (
-                        <div
+                      {workEntries.map(({ entry, idx }, listIdx) => (
+                        <ExperienceEntryCard
                           key={
                             experienceIds[idx] ??
                             `${entry.title}-${entry.company}-${entry.start_date}`
                           }
-                          className="flex flex-col gap-1.5"
-                        >
-                          <div className="flex flex-wrap items-baseline justify-between gap-2">
-                            <span className="text-sm font-medium text-foreground">
-                              {entry.title || "Untitled role"}
-                            </span>
-                            {(entry.start_date || entry.end_date) && (
-                              <span className="text-xs text-muted-foreground tabular-nums">
-                                {entry.start_date}
-                                {entry.end_date ? ` – ${entry.end_date}` : ""}
-                              </span>
-                            )}
-                          </div>
-                          {entry.company && (
-                            <p className="text-xs text-muted-foreground">{entry.company}</p>
-                          )}
-                          {entry.description && (
-                            <p className="text-xs leading-relaxed text-muted-foreground">
-                              {entry.description}
-                            </p>
-                          )}
-                          {entry.tech.length > 0 && (
-                            <div className="flex flex-wrap gap-1 pt-0.5">
-                              {entry.tech.map((tech) => (
-                                <Badge key={tech} variant="outline" className="font-normal">
-                                  {tech}
-                                </Badge>
-                              ))}
-                            </div>
-                          )}
-                          {idx < cv.experience.length - 1 && <Separator className="mt-2" />}
-                        </div>
+                          entry={entry}
+                          fallbackTitle={t.untitledRole}
+                          typeBadge={
+                            entry.type === "internship"
+                              ? t.experienceTypeInternship
+                              : entry.type === "freelance"
+                                ? t.experienceTypeFreelance
+                                : undefined
+                          }
+                          showSeparator={listIdx < workEntries.length - 1}
+                        />
+                      ))}
+                    </div>
+                  )}
+                </section>
+
+                <Separator />
+
+                <section className="flex flex-col gap-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <h2 className="text-sm font-semibold text-foreground">
+                      {t.projects}{" "}
+                      <span className="text-muted-foreground tabular-nums">
+                        ({projectEntries.length})
+                      </span>
+                    </h2>
+                    {projectEntries.length === 0 && (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => setEditing(true)}
+                      >
+                        <PlusIcon data-icon="inline-start" />
+                        {t.addProject}
+                      </Button>
+                    )}
+                  </div>
+                  {projectEntries.length === 0 ? (
+                    <p className="text-sm text-muted-foreground">{t.noProjectsYet}</p>
+                  ) : (
+                    <div className="flex flex-col gap-4">
+                      {projectEntries.map(({ entry, idx }, listIdx) => (
+                        <ExperienceEntryCard
+                          key={
+                            experienceIds[idx] ??
+                            `${entry.title}-${entry.company}-${entry.start_date}`
+                          }
+                          entry={entry}
+                          fallbackTitle={t.untitledProject}
+                          showSeparator={listIdx < projectEntries.length - 1}
+                        />
                       ))}
                     </div>
                   )}
@@ -365,6 +393,48 @@ export function ProfileView({ cv, error, onMatch, onBack }: ProfileViewProps) {
                     </div>
                   )}
                 </section>
+
+                {(cv.languages.length > 0 || cv.certifications.length > 0) && (
+                  <>
+                    <Separator />
+                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                      {cv.languages.length > 0 && (
+                        <section className="flex flex-col gap-2">
+                          <h2 className="text-sm font-semibold text-foreground">
+                            Languages{" "}
+                            <span className="text-muted-foreground tabular-nums">
+                              ({cv.languages.length})
+                            </span>
+                          </h2>
+                          <div className="flex flex-wrap gap-1.5">
+                            {cv.languages.map((lang) => (
+                              <Badge key={lang} variant="secondary" className="font-normal">
+                                {lang}
+                              </Badge>
+                            ))}
+                          </div>
+                        </section>
+                      )}
+                      {cv.certifications.length > 0 && (
+                        <section className="flex flex-col gap-2">
+                          <h2 className="text-sm font-semibold text-foreground">
+                            Certifications{" "}
+                            <span className="text-muted-foreground tabular-nums">
+                              ({cv.certifications.length})
+                            </span>
+                          </h2>
+                          <div className="flex flex-wrap gap-1.5">
+                            {cv.certifications.map((cert) => (
+                              <Badge key={cert} variant="outline" className="font-normal">
+                                {cert}
+                              </Badge>
+                            ))}
+                          </div>
+                        </section>
+                      )}
+                    </div>
+                  </>
+                )}
               </CardContent>
             </Card>
           )}
@@ -374,6 +444,56 @@ export function ProfileView({ cv, error, onMatch, onBack }: ProfileViewProps) {
           <MatchSettings onMatch={onMatch} />
         </div>
       </div>
+    </div>
+  );
+}
+
+function ExperienceEntryCard({
+  entry,
+  fallbackTitle,
+  typeBadge,
+  showSeparator,
+}: {
+  entry: ExperienceEntry;
+  fallbackTitle: string;
+  typeBadge?: string;
+  showSeparator: boolean;
+}) {
+  const primaryHeading = entry.title || entry.company || fallbackTitle;
+  const showCompanySubtitle = Boolean(entry.title && entry.company);
+
+  return (
+    <div className="flex flex-col gap-1.5">
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-sm font-medium text-foreground">{primaryHeading}</span>
+          {typeBadge && (
+            <Badge variant="secondary" className="font-normal">
+              {typeBadge}
+            </Badge>
+          )}
+        </div>
+        {(entry.start_date || entry.end_date) && (
+          <span className="text-xs text-muted-foreground tabular-nums">
+            {entry.start_date}
+            {entry.end_date ? ` – ${entry.end_date}` : ""}
+          </span>
+        )}
+      </div>
+      {showCompanySubtitle && <p className="text-xs text-muted-foreground">{entry.company}</p>}
+      {entry.description && (
+        <p className="text-xs leading-relaxed text-muted-foreground">{entry.description}</p>
+      )}
+      {entry.tech.length > 0 && (
+        <div className="flex flex-wrap gap-1 pt-0.5">
+          {entry.tech.map((tech) => (
+            <Badge key={tech} variant="outline" className="font-normal">
+              {tech}
+            </Badge>
+          ))}
+        </div>
+      )}
+      {showSeparator && <Separator className="mt-2" />}
     </div>
   );
 }

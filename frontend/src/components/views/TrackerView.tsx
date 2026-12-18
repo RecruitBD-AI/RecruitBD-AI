@@ -10,6 +10,7 @@ import {
 } from "lucide-react";
 import { useState } from "react";
 
+import { TakaSignIcon } from "@/components/icons/taka";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -250,18 +251,28 @@ export function TrackerView({ onBack }: { onBack: () => void }) {
         }}
       >
         <TabsList className="w-full flex-wrap justify-start gap-1 p-1 group-data-horizontal/tabs:h-auto">
-          <TabsTrigger value="all" className="flex-none gap-1.5 px-3">
+          <TabsTrigger value="all" className="h-auto flex-none gap-1.5 px-3 py-1.5">
             <span>{t.allStatuses}</span>
-            <Badge variant="secondary" className="px-1.5 py-0 text-[11px] tabular-nums">
+            <Badge
+              variant="outline"
+              className="bg-background/80 px-1.5 py-0 text-[11px] tabular-nums"
+            >
               {savedJobs.length}
             </Badge>
           </TabsTrigger>
           {STATUSES.map((status) => {
             const count = savedJobs.filter((j) => j.status === status).length;
             return (
-              <TabsTrigger key={status} value={status} className="flex-none gap-1.5 px-3">
+              <TabsTrigger
+                key={status}
+                value={status}
+                className="h-auto flex-none gap-1.5 px-3 py-1.5"
+              >
                 <span>{statusLabels[status]}</span>
-                <Badge variant="secondary" className="px-1.5 py-0 text-[11px] tabular-nums">
+                <Badge
+                  variant="outline"
+                  className="bg-background/80 px-1.5 py-0 text-[11px] tabular-nums"
+                >
                   {count}
                 </Badge>
               </TabsTrigger>
@@ -304,7 +315,7 @@ export function TrackerView({ onBack }: { onBack: () => void }) {
         <div className="flex flex-col gap-3">
           {filteredJobs.map((job) => (
             <Card key={job.job_id}>
-              <CardHeader>
+              <CardHeader className="flex flex-col gap-3 sm:grid">
                 <div className="flex flex-wrap items-center gap-2">
                   <CardTitle>{job.job_title}</CardTitle>
                   {job.match_score != null && (
@@ -319,6 +330,12 @@ export function TrackerView({ onBack }: { onBack: () => void }) {
                     <span className="inline-flex items-center gap-1">
                       <MapPinIcon className="size-3.5" />
                       {job.location}
+                    </span>
+                  )}
+                  {job.salary_range && (
+                    <span className="inline-flex items-center gap-1">
+                      <TakaSignIcon className="size-3.5" />
+                      {job.salary_range}
                     </span>
                   )}
                   {job.deadline && (

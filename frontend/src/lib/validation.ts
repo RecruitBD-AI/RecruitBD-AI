@@ -45,7 +45,8 @@ function hasProfileEvidence(cv: CVData): boolean {
     cv.summary.trim() ||
     cv.skills.some((skill) => skill.trim()) ||
     cv.experience.some(
-      (entry) => entry.title.trim() || entry.description.trim() || entry.tech.length,
+      (entry) =>
+        entry.title.trim() || entry.company.trim() || entry.description.trim() || entry.tech.length,
     ) ||
     cv.education.some((entry) => entry.degree.trim()),
   );

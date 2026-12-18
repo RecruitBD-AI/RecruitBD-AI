@@ -202,6 +202,23 @@ describe("client validation and state", () => {
     expect(useRecruitmentStore.getState().cvDraft?.experience).toHaveLength(0);
     expect(useRecruitmentStore.getState().cvDraft?.education).toHaveLength(0);
   });
+
+  test("supports adding project entries and validates company-only project evidence", () => {
+    useRecruitmentStore.getState().startManualProfile();
+    useRecruitmentStore.getState().addExperience();
+    useRecruitmentStore.getState().addExperience("project");
+    useRecruitmentStore.getState().updateExperience(1, { company: "EchoGPT" });
+
+    const draft = useRecruitmentStore.getState().cvDraft;
+    expect(draft?.experience[0].type).toBe("job");
+    expect(draft?.experience[1].type).toBe("project");
+
+    useRecruitmentStore.getState().removeExperience(0);
+    const projectOnlyCv = useRecruitmentStore.getState().cvDraft;
+    expect(projectOnlyCv).not.toBeNull();
+    if (!projectOnlyCv) throw new Error("Expected cvDraft to be defined.");
+    expect(validateMatchRequest({ cv: projectOnlyCv, preferences }, 10)).toBeNull();
+  });
 });
 
 describe("results", () => {

@@ -110,11 +110,21 @@ export function JobDetailPanel({
   return (
     <div className="flex flex-col gap-3 rounded-lg border border-border bg-muted/30 p-4 text-sm">
       <div className="flex flex-wrap gap-1.5">
-        {detail.workplace !== "unknown" && <Badge variant="outline">{detail.workplace}</Badge>}
+        {detail.workplace !== "unknown" && (
+          <Badge variant="outline" className="capitalize">
+            {detail.workplace}
+          </Badge>
+        )}
         {detail.nature && <Badge variant="outline">{detail.nature}</Badge>}
-        {detail.sector && <Badge variant="secondary">{detail.sector.replace(/_/g, " ")}</Badge>}
+        {detail.sector && (
+          <Badge variant="secondary" className="capitalize">
+            {detail.sector.replace(/_/g, " ")}
+          </Badge>
+        )}
         {detail.seniority && detail.seniority !== "unknown" && (
-          <Badge variant="secondary">{detail.seniority}</Badge>
+          <Badge variant="secondary" className="capitalize">
+            {detail.seniority}
+          </Badge>
         )}
       </div>
       {detail.education_requirements && (

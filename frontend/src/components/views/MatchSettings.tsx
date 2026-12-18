@@ -90,7 +90,7 @@ export function MatchSettings({ onMatch }: { onMatch: () => void }) {
         <CardDescription>Filter eligible listings before ranking.</CardDescription>
       </CardHeader>
 
-      <form id="match-preferences-form" onSubmit={handleSubmit}>
+      <form id="match-preferences-form" className="flex flex-col gap-6" onSubmit={handleSubmit}>
         <CardContent className="flex flex-col gap-5">
           <FieldGroup>
             <Field>
@@ -242,7 +242,7 @@ export function MatchSettings({ onMatch }: { onMatch: () => void }) {
           )}
         </CardContent>
 
-        <CardFooter className="mt-5 flex flex-col gap-3 border-t border-border pt-4">
+        <CardFooter className="flex flex-col gap-3 border-t border-border pt-4">
           <Button
             type="submit"
             size="lg"

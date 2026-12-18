@@ -167,7 +167,10 @@ function NavBar({
             <BookmarkIcon data-icon="inline-start" />
             <span className="hidden sm:inline">{t.tracker}</span>
             {savedCount > 0 && (
-              <Badge variant="secondary" className="px-1.5 py-0 text-[11px] tabular-nums">
+              <Badge
+                variant={view === "tracker" ? "default" : "secondary"}
+                className="px-1.5 py-0 text-[11px] tabular-nums"
+              >
                 {savedCount}
               </Badge>
             )}

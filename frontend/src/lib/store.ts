@@ -65,7 +65,7 @@ interface RecruitmentState {
   setView: (view: AppView) => void;
   acceptProfile: (cv: CVData) => void;
   updateProfile: (patch: Partial<CVData>) => void;
-  addExperience: () => void;
+  addExperience: (type?: ExperienceEntry["type"]) => void;
   updateExperience: (index: number, patch: Partial<ExperienceEntry>) => void;
   removeExperience: (index: number) => void;
   addEducation: () => void;
@@ -203,7 +203,7 @@ export const useRecruitmentStore = create<RecruitmentState>()((set) => ({
       cvDraft: state.cvDraft ? { ...state.cvDraft, ...patch } : null,
       revision: state.revision + 1,
     })),
-  addExperience: () =>
+  addExperience: (type = "job") =>
     set((state) => {
       if (!state.cvDraft || state.cvDraft.experience.length >= 50) return state;
       return {
@@ -212,7 +212,7 @@ export const useRecruitmentStore = create<RecruitmentState>()((set) => ({
           experience: [
             ...state.cvDraft.experience,
             {
-              type: "job",
+              type,
               title: "",
               company: "",
               start_date: "",

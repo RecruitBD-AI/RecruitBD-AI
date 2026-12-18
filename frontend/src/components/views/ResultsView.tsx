@@ -472,7 +472,17 @@ function JobCard({
             >
               {score}%
             </div>
-            <Progress value={score} aria-label={`${score}% match`} className="w-24" />
+            <Progress
+              value={score}
+              aria-label={`${score}% match`}
+              className={cn(
+                "w-24",
+                score < 75 &&
+                  (score >= 50
+                    ? "[&_[data-slot=progress-indicator]]:bg-chart-4"
+                    : "[&_[data-slot=progress-indicator]]:bg-destructive"),
+              )}
+            />
           </div>
         </div>
 
@@ -492,9 +502,9 @@ function JobCard({
               <Badge
                 key={`g-${skill}`}
                 variant="outline"
-                className="font-normal text-muted-foreground"
+                className="border-dashed font-normal text-muted-foreground"
               >
-                {skill}
+                − {skill}
               </Badge>
             ))}
           </div>
@@ -535,7 +545,7 @@ function JobCard({
               type="button"
               variant="ghost"
               size="sm"
-              className="ml-auto"
+              className="sm:ml-auto"
               onClick={() =>
                 window.open(
                   `https://jobs.bdjobs.com/jobdetails?id=${encodeURIComponent(job.job_id)}`,
@@ -612,7 +622,10 @@ function JobInspectionSheet({
 
   return (
     <Sheet open onOpenChange={(open) => !open && onClose()}>
-      <SheetContent side="right" className="w-full overflow-y-auto sm:max-w-xl">
+      <SheetContent
+        side="right"
+        className="overflow-y-auto data-[side=right]:w-full data-[side=right]:sm:max-w-xl"
+      >
         <SheetHeader className="border-b border-border pb-4">
           <div className="flex items-start justify-between gap-3 pr-8">
             <div className="flex flex-col gap-1">

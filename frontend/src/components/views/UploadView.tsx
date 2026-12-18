@@ -91,7 +91,7 @@ export function UploadView({ error: parseError, onParse, onRunDemo }: UploadView
               </Alert>
             )}
 
-            <DropZone file={file} canParse={canParse} />
+            <DropZone file={file} isDemo={isDemo} canParse={canParse} />
 
             {(file || isDemo) && (
               <div className="flex items-center gap-3 rounded-lg border border-primary/25 bg-accent px-3.5 py-3">
@@ -176,10 +176,11 @@ export function UploadView({ error: parseError, onParse, onRunDemo }: UploadView
 
 interface DropZoneProps {
   file: File | null;
+  isDemo: boolean;
   canParse: boolean;
 }
 
-function DropZone({ file, canParse }: DropZoneProps) {
+function DropZone({ file, isDemo, canParse }: DropZoneProps) {
   const [dragging, setDragging] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const setFile = useRecruitmentStore((state) => state.setFile);
@@ -207,7 +208,7 @@ function DropZone({ file, canParse }: DropZoneProps) {
     <div
       role="button"
       tabIndex={0}
-      aria-label="Choose a PDF or DOCX CV"
+      aria-label="Choose a PDF, DOCX, or image CV"
       onKeyDown={(event) => {
         if (event.key === "Enter" || event.key === " ") {
           event.preventDefault();
@@ -246,8 +247,12 @@ function DropZone({ file, canParse }: DropZoneProps) {
         {canParse ? <CheckIcon className="size-5" /> : <UploadIcon className="size-5" />}
       </div>
       <div className="flex flex-col gap-1">
-        <div className="text-sm font-medium text-foreground">{file ? t.fileReady : t.dropHere}</div>
-        <div className="text-xs text-muted-foreground">{file ? t.replaceFile : t.clickBrowse}</div>
+        <div className="text-sm font-medium text-foreground">
+          {file ? t.fileReady : isDemo ? "Sample CV selected" : t.dropHere}
+        </div>
+        <div className="text-xs text-muted-foreground">
+          {file ? t.replaceFile : isDemo ? "Click to upload your own CV instead" : t.clickBrowse}
+        </div>
       </div>
       <div className="flex flex-wrap justify-center gap-1.5 pt-1">
         {FORMAT_BADGES.map((fmt) => (

@@ -184,112 +184,134 @@ export function ProfileEditor({ cv, onDone }: { cv: CVData; onDone: () => void }
         <Separator />
 
         <div className="flex flex-col gap-3">
-          <div className="flex items-center justify-between gap-2">
-            <h3 className="text-sm font-semibold">Experience ({cv.experience.length})</h3>
-            <Button type="button" variant="outline" size="sm" onClick={addExperience}>
-              <PlusIcon data-icon="inline-start" />
-              {t.addExperience}
-            </Button>
-          </div>
-          {cv.experience.map((entry, idx) => (
-            <div
-              key={experienceIds[idx] ?? idx}
-              className="flex flex-col gap-3 rounded-lg border border-border bg-muted/30 p-4"
-            >
-              <FieldGroup className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                <Field>
-                  <FieldLabel>Type</FieldLabel>
-                  <Select
-                    items={EXPERIENCE_TYPES}
-                    value={entry.type}
-                    onValueChange={(val) => {
-                      if (val) updateExperience(idx, { type: val });
-                    }}
-                  >
-                    <SelectTrigger className="w-full">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectGroup>
-                        {EXPERIENCE_TYPES.map((item) => (
-                          <SelectItem key={item.value} value={item.value}>
-                            {item.label}
-                          </SelectItem>
-                        ))}
-                      </SelectGroup>
-                    </SelectContent>
-                  </Select>
-                </Field>
-                <Field>
-                  <FieldLabel>Title</FieldLabel>
-                  <Input
-                    maxLength={200}
-                    placeholder="e.g. Software Engineer"
-                    value={entry.title}
-                    onChange={(e) => updateExperience(idx, { title: e.target.value })}
-                  />
-                </Field>
-                <Field>
-                  <FieldLabel>Company</FieldLabel>
-                  <Input
-                    maxLength={200}
-                    placeholder="Organization"
-                    value={entry.company}
-                    onChange={(e) => updateExperience(idx, { company: e.target.value })}
-                  />
-                </Field>
-              </FieldGroup>
-              <FieldGroup className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                <Field>
-                  <FieldLabel>Start Date (YYYY-MM)</FieldLabel>
-                  <Input
-                    maxLength={200}
-                    placeholder="2022-01"
-                    value={entry.start_date}
-                    onChange={(e) => updateExperience(idx, { start_date: e.target.value })}
-                  />
-                </Field>
-                <Field>
-                  <FieldLabel>End Date</FieldLabel>
-                  <Input
-                    maxLength={200}
-                    placeholder="Present or 2024-06"
-                    value={entry.end_date}
-                    onChange={(e) => updateExperience(idx, { end_date: e.target.value })}
-                  />
-                </Field>
-                <Field>
-                  <FieldLabel>Technologies</FieldLabel>
-                  <Input
-                    placeholder="Python, Docker"
-                    value={entry.tech.join(", ")}
-                    onChange={(e) => updateExperience(idx, { tech: splitList(e.target.value) })}
-                  />
-                </Field>
-              </FieldGroup>
-              <Field>
-                <FieldLabel>Description</FieldLabel>
-                <Textarea
-                  maxLength={2000}
-                  rows={2}
-                  value={entry.description}
-                  onChange={(e) => updateExperience(idx, { description: e.target.value })}
-                />
-              </Field>
-              <div className="flex justify-end">
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  className="text-destructive"
-                  onClick={() => removeExperience(idx)}
-                >
-                  <Trash2Icon data-icon="inline-start" />
-                  Remove
-                </Button>
-              </div>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="text-sm font-semibold">
+              Experience &amp; Projects ({cv.experience.length})
+            </h3>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => addExperience("job")}
+              >
+                <PlusIcon data-icon="inline-start" />
+                {t.addExperience}
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => addExperience("project")}
+              >
+                <PlusIcon data-icon="inline-start" />
+                {t.addProject}
+              </Button>
             </div>
-          ))}
+          </div>
+          {cv.experience.map((entry, idx) => {
+            const isProject = entry.type === "project";
+            return (
+              <div
+                key={experienceIds[idx] ?? idx}
+                className="flex flex-col gap-3 rounded-lg border border-border bg-muted/30 p-4"
+              >
+                <FieldGroup className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                  <Field>
+                    <FieldLabel>Type</FieldLabel>
+                    <Select
+                      items={EXPERIENCE_TYPES}
+                      value={entry.type}
+                      onValueChange={(val) => {
+                        if (val) updateExperience(idx, { type: val });
+                      }}
+                    >
+                      <SelectTrigger className="w-full">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectGroup>
+                          {EXPERIENCE_TYPES.map((item) => (
+                            <SelectItem key={item.value} value={item.value}>
+                              {item.label}
+                            </SelectItem>
+                          ))}
+                        </SelectGroup>
+                      </SelectContent>
+                    </Select>
+                  </Field>
+                  <Field>
+                    <FieldLabel>{isProject ? "Project name" : "Title"}</FieldLabel>
+                    <Input
+                      maxLength={200}
+                      placeholder={
+                        isProject ? "e.g. EchoGPT - AI Chat App" : "e.g. Software Engineer"
+                      }
+                      value={entry.title}
+                      onChange={(e) => updateExperience(idx, { title: e.target.value })}
+                    />
+                  </Field>
+                  <Field>
+                    <FieldLabel>{isProject ? "Organization / Context" : "Company"}</FieldLabel>
+                    <Input
+                      maxLength={200}
+                      placeholder={isProject ? "Personal, University, or Client" : "Organization"}
+                      value={entry.company}
+                      onChange={(e) => updateExperience(idx, { company: e.target.value })}
+                    />
+                  </Field>
+                </FieldGroup>
+                <FieldGroup className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                  <Field>
+                    <FieldLabel>Start Date (YYYY-MM)</FieldLabel>
+                    <Input
+                      maxLength={200}
+                      placeholder="2022-01"
+                      value={entry.start_date}
+                      onChange={(e) => updateExperience(idx, { start_date: e.target.value })}
+                    />
+                  </Field>
+                  <Field>
+                    <FieldLabel>End Date</FieldLabel>
+                    <Input
+                      maxLength={200}
+                      placeholder="Present or 2024-06"
+                      value={entry.end_date}
+                      onChange={(e) => updateExperience(idx, { end_date: e.target.value })}
+                    />
+                  </Field>
+                  <Field>
+                    <FieldLabel>Technologies</FieldLabel>
+                    <TechInput
+                      tech={entry.tech}
+                      onCommit={(tech) => updateExperience(idx, { tech })}
+                    />
+                  </Field>
+                </FieldGroup>
+                <Field>
+                  <FieldLabel>Description</FieldLabel>
+                  <Textarea
+                    maxLength={2000}
+                    rows={2}
+                    value={entry.description}
+                    onChange={(e) => updateExperience(idx, { description: e.target.value })}
+                  />
+                </Field>
+                <div className="flex justify-end">
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    className="text-destructive"
+                    onClick={() => removeExperience(idx)}
+                  >
+                    <Trash2Icon data-icon="inline-start" />
+                    Remove
+                  </Button>
+                </div>
+              </div>
+            );
+          })}
         </div>
 
         <Separator />
@@ -356,5 +378,22 @@ export function ProfileEditor({ cv, onDone }: { cv: CVData; onDone: () => void }
         </Button>
       </CardFooter>
     </Card>
+  );
+}
+
+function TechInput({ tech, onCommit }: { tech: string[]; onCommit: (next: string[]) => void }) {
+  const [text, setText] = useState(() => tech.join(", "));
+
+  return (
+    <Input
+      placeholder="Python, Docker"
+      value={text}
+      onChange={(e) => {
+        const next = e.target.value;
+        setText(next);
+        onCommit(splitList(next));
+      }}
+      onBlur={() => setText(tech.join(", "))}
+    />
   );
 }

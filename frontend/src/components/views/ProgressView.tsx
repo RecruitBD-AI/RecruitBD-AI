@@ -9,6 +9,8 @@ import {
 } from "@/components/ui/card";
 import { Progress } from "@/components/ui/progress";
 import { Spinner } from "@/components/ui/spinner";
+import { TRANSLATIONS } from "@/i18n/translations";
+import { useRecruitmentStore } from "@/lib/store";
 
 export function ProgressView({
   type,
@@ -17,19 +19,20 @@ export function ProgressView({
   type: "parse" | "match";
   onCancel: () => void;
 }) {
+  const language = useRecruitmentStore((state) => state.language);
+  const t = TRANSLATIONS[language];
+
   return (
     <Card className="mx-auto max-w-lg" aria-busy="true">
-      <CardHeader className="items-center text-center">
+      <CardHeader className="justify-items-center text-center">
         <div className="flex size-12 items-center justify-center rounded-full bg-accent text-primary">
           <Spinner className="size-6" />
         </div>
         <CardTitle className="text-lg">
-          {type === "parse" ? "Analyzing your CV…" : "Ranking matching jobs…"}
+          {type === "parse" ? t.analyzingCv : t.rankingJobs}
         </CardTitle>
         <CardDescription role="status">
-          {type === "parse"
-            ? "Extracting skills, experience, and education into an editable profile."
-            : "Comparing your profile and preferences against active Bangladesh listings."}
+          {type === "parse" ? t.analyzingCvDesc : t.rankingJobsDesc}
         </CardDescription>
       </CardHeader>
       <CardContent>
@@ -37,7 +40,7 @@ export function ProgressView({
       </CardContent>
       <CardFooter className="justify-center">
         <Button type="button" variant="outline" onClick={onCancel}>
-          Cancel
+          {t.cancel}
         </Button>
       </CardFooter>
     </Card>
