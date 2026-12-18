@@ -1,7 +1,14 @@
-import { LoaderCircleIcon } from "lucide-react";
-
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardFooter,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
+import { Progress } from "@/components/ui/progress";
+import { Spinner } from "@/components/ui/spinner";
 
 export function ProgressView({
   type,
@@ -11,21 +18,28 @@ export function ProgressView({
   onCancel: () => void;
 }) {
   return (
-    <Card className="mx-auto max-w-150" aria-busy="true">
-      <CardHeader className="text-center">
-        <LoaderCircleIcon className="mx-auto size-10 animate-spin text-primary" />
-        <CardTitle>{type === "parse" ? "Parsing your CV…" : "Finding matches…"}</CardTitle>
+    <Card className="mx-auto max-w-lg" aria-busy="true">
+      <CardHeader className="items-center text-center">
+        <div className="flex size-12 items-center justify-center rounded-full bg-accent text-primary">
+          <Spinner className="size-6" />
+        </div>
+        <CardTitle className="text-lg">
+          {type === "parse" ? "Analyzing your CV…" : "Ranking matching jobs…"}
+        </CardTitle>
         <CardDescription role="status">
           {type === "parse"
-            ? "Extracting your document and preparing a structured profile. This may take up to a couple of minutes."
-            : "Retrieving eligible listings and ranking them against your profile and preferences."}
+            ? "Extracting skills, experience, and education into an editable profile."
+            : "Comparing your profile and preferences against active Bangladesh listings."}
         </CardDescription>
       </CardHeader>
-      <CardContent className="flex justify-center">
-        <Button variant="outline" onClick={onCancel}>
+      <CardContent>
+        <Progress value={null} aria-label="In progress" />
+      </CardContent>
+      <CardFooter className="justify-center">
+        <Button type="button" variant="outline" onClick={onCancel}>
           Cancel
         </Button>
-      </CardContent>
+      </CardFooter>
     </Card>
   );
 }

@@ -1,11 +1,14 @@
-import { BookmarkIcon, LanguagesIcon } from "lucide-react";
+import { BookmarkIcon, ExternalLinkIcon, LanguagesIcon } from "lucide-react";
 import React, { useEffect } from "react";
 
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { BackendStatus } from "@/components/ui/backend-status";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Separator } from "@/components/ui/separator";
 import { StepBar } from "@/components/ui/step-bar";
 import { ThemeToggle } from "@/components/ui/theme-toggle";
+import { TooltipProvider } from "@/components/ui/tooltip";
 import { ProfileView } from "@/components/views/ProfileView";
 import { ProgressView } from "@/components/views/ProgressView";
 import { ResultsView } from "@/components/views/ResultsView";
@@ -15,7 +18,7 @@ import { TRANSLATIONS } from "@/i18n/translations";
 import { errorMessage } from "@/lib/api";
 import { useRecruitmentWorkflow } from "@/lib/queries";
 import { useRecruitmentStore } from "@/lib/store";
-import { VIEWS, type AppView } from "@/lib/types";
+import type { AppView } from "@/lib/types";
 
 export default function App() {
   const view = useRecruitmentStore((state) => state.view);
@@ -48,6 +51,11 @@ export default function App() {
     if (view === "match") state.setView("profile");
     workflow.cancel();
   };
+  const handleStepNavigate = (target: "upload" | "profile") => {
+    workflow.cancel();
+    useRecruitmentStore.getState().setView(target);
+  };
+
   const parseError =
     workflow.parse.isError && workflow.parse.variables?.session === session
       ? errorMessage(workflow.parse.error)
@@ -58,84 +66,108 @@ export default function App() {
       : null;
 
   return (
-    <div className="flex min-h-screen flex-col">
-      <NavBar view={view} onRestart={handleRestart} />
-      <main className="mx-auto w-full max-w-245 flex-1 px-6 py-12">
-        {view === "upload" && <UploadView error={parseError} onParse={workflow.runParse} />}
-        {(view === "parse" || view === "match") && (
-          <ProgressView type={view} onCancel={handleCancel} />
-        )}
-        {view === "profile" && cv && (
-          <ProfileView cv={cv} error={matchError} onMatch={workflow.runMatch} onBack={handleBack} />
-        )}
-        {view === "results" &&
-          workflow.match.data &&
-          workflow.match.variables?.session === session &&
-          workflow.match.variables?.revision === revision && (
-            <ResultsView
-              response={workflow.match.data}
-              onBack={handleBack}
-              onRestart={handleRestart}
+    <TooltipProvider>
+      <div className="flex min-h-screen flex-col">
+        <NavBar view={view} onRestart={handleRestart} onStepNavigate={handleStepNavigate} />
+        <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-8 sm:px-6 sm:py-10 lg:px-8">
+          {view === "upload" && (
+            <UploadView
+              error={parseError}
+              onParse={workflow.runParse}
+              onRunDemo={() => {
+                useRecruitmentStore.getState().selectDemo();
+                workflow.runParse();
+              }}
             />
           )}
-        {view === "tracker" && (
-          <TrackerView
-            onBack={() => {
-              const store = useRecruitmentStore.getState();
-              store.setView(
-                workflow.match.data &&
-                  workflow.match.variables?.session === session &&
-                  workflow.match.variables?.revision === revision
-                  ? "results"
-                  : store.cvDraft
-                    ? "profile"
-                    : "upload",
-              );
-            }}
-          />
-        )}
-      </main>
-      {view !== "parse" && view !== "match" && <Footer />}
-    </div>
+          {(view === "parse" || view === "match") && (
+            <ProgressView type={view} onCancel={handleCancel} />
+          )}
+          {view === "profile" && cv && (
+            <ProfileView
+              cv={cv}
+              error={matchError}
+              onMatch={workflow.runMatch}
+              onBack={handleBack}
+            />
+          )}
+          {view === "results" &&
+            workflow.match.data &&
+            workflow.match.variables?.session === session &&
+            workflow.match.variables?.revision === revision && (
+              <ResultsView
+                response={workflow.match.data}
+                onBack={handleBack}
+                onRestart={handleRestart}
+              />
+            )}
+          {view === "tracker" && (
+            <TrackerView
+              onBack={() => {
+                const store = useRecruitmentStore.getState();
+                store.setView(
+                  workflow.match.data &&
+                    workflow.match.variables?.session === session &&
+                    workflow.match.variables?.revision === revision
+                    ? "results"
+                    : store.cvDraft
+                      ? "profile"
+                      : "upload",
+                );
+              }}
+            />
+          )}
+        </main>
+        {view !== "parse" && view !== "match" && <Footer />}
+      </div>
+    </TooltipProvider>
   );
 }
-function NavBar({ view, onRestart }: { view: AppView; onRestart: () => void }) {
+
+function NavBar({
+  view,
+  onRestart,
+  onStepNavigate,
+}: {
+  view: AppView;
+  onRestart: () => void;
+  onStepNavigate: (target: "upload" | "profile") => void;
+}) {
   const language = useRecruitmentStore((state) => state.language);
   const setLanguage = useRecruitmentStore((state) => state.setLanguage);
   const savedCount = useRecruitmentStore((state) => state.savedJobs.length);
   const setView = useRecruitmentStore((state) => state.setView);
   const t = TRANSLATIONS[language];
-  const stepIndex = VIEWS.slice(0, 5).indexOf(view);
 
   return (
-    <nav className="sticky top-0 z-50 border-b border-border bg-background backdrop-blur-md">
-      <div className="mx-auto flex h-14 max-w-245 items-center justify-between gap-3 px-6">
-        <div className="flex flex-wrap items-center gap-5">
+    <header className="sticky top-0 z-40 border-b border-border bg-background/90 backdrop-blur-md">
+      <div className="mx-auto flex h-15 max-w-6xl items-center justify-between gap-3 px-4 sm:px-6 lg:px-8">
+        <div className="flex items-center gap-6">
           <button
             type="button"
             aria-label="Start over"
-            className="cursor-pointer font-serif text-2xl"
+            className="cursor-pointer font-serif text-2xl tracking-tight focus-visible:outline-2 focus-visible:outline-ring"
             onClick={onRestart}
           >
-            recruit<span className="font-serif text-primary">.</span>
+            recruit<span className="text-primary">.</span>
           </button>
+          {view !== "upload" && view !== "tracker" && (
+            <StepBar view={view} onNavigate={onStepNavigate} />
+          )}
         </div>
-        {view !== "upload" && view !== "tracker" && stepIndex >= 0 ? (
-          <StepBar current={stepIndex} />
-        ) : (
+
+        <div className="flex items-center gap-2">
           <BackendStatus />
-        )}
-        <div className="flex items-center gap-1.5">
           <Button
             type="button"
             variant={view === "tracker" ? "secondary" : "ghost"}
             size="sm"
             onClick={() => setView("tracker")}
           >
-            <BookmarkIcon className="size-4" />
+            <BookmarkIcon data-icon="inline-start" />
             <span className="hidden sm:inline">{t.tracker}</span>
             {savedCount > 0 && (
-              <Badge variant="secondary" className="ml-0.5 px-1.5 py-0 text-[10px]">
+              <Badge variant="secondary" className="px-1.5 py-0 text-[11px] tabular-nums">
                 {savedCount}
               </Badge>
             )}
@@ -147,95 +179,88 @@ function NavBar({ view, onRestart }: { view: AppView; onRestart: () => void }) {
             aria-label="Toggle language"
             onClick={() => setLanguage(language === "en" ? "bn" : "en")}
           >
-            <LanguagesIcon className="size-4" />
+            <LanguagesIcon data-icon="inline-start" />
             <span className="text-xs font-medium">{language === "en" ? "বাংলা" : "EN"}</span>
           </Button>
           <ThemeToggle />
         </div>
       </div>
-    </nav>
+    </header>
   );
 }
 
 const currentYear = new Date().getFullYear();
 
+const MAINTAINERS = [
+  {
+    name: "Iftakhar",
+    fullName: "Md. Iftakhar Awal Chowdhury",
+    initials: "IC",
+    href: "https://github.com/AtifChy",
+    avatar: "https://github.com/AtifChy.png",
+  },
+  {
+    name: "Raiyen",
+    fullName: "Raiyen Zayed Rakin",
+    initials: "RR",
+    href: "https://github.com/raiyen-zayed-rakin",
+    avatar: "https://github.com/raiyen-zayed-rakin.png",
+  },
+  {
+    name: "Abdul",
+    fullName: "Abdul Bari Kyieash",
+    initials: "AK",
+    href: "https://github.com/abdulbarikyieash",
+    avatar: "https://github.com/abdulbarikyieash.png",
+  },
+] as const;
+
 const Footer = React.memo(function Footer() {
+  const language = useRecruitmentStore((state) => state.language);
+  const t = TRANSLATIONS[language];
+
   return (
-    <footer className="border-t border-border bg-background py-6">
-      <div className="mx-auto flex max-w-245 flex-col justify-between gap-8 px-6 md:flex-row">
-        <div className="flex max-w-sm flex-col gap-4">
-          <div className="font-serif text-xl font-medium">
-            recruit<span className="font-serif text-primary">.</span>
+    <footer className="border-t border-border bg-background py-8">
+      <div className="mx-auto flex max-w-6xl flex-col gap-6 px-4 sm:px-6 lg:px-8">
+        <div className="flex flex-col justify-between gap-6 md:flex-row md:items-center">
+          <div className="flex max-w-md flex-col gap-2">
+            <div className="font-serif text-xl">
+              recruit<span className="text-primary">.</span>
+            </div>
+            <p className="text-sm leading-relaxed text-muted-foreground">{t.footerTagline}</p>
           </div>
-          <p className="text-sm leading-relaxed text-muted-foreground">
-            AI-powered recruitment and CV parsing platform to help you find the perfect job matches.
-          </p>
-        </div>
-        <div>
-          <h3 className="mb-4 font-semibold">Built by</h3>
-          <div className="flex flex-col gap-3">
-            <a
-              href="https://github.com/AtifChy"
-              target="_blank"
-              rel="noreferrer"
-              className="group flex w-fit items-center gap-3"
-            >
-              <img
-                className="inline-block h-8 w-8 rounded-full border-2 border-border bg-muted object-cover transition-transform group-hover:scale-110 group-hover:border-primary"
-                src="https://github.com/AtifChy.png"
-                alt="Md. Iftakhar Awal Chowdhury"
-              />
-              <span className="text-sm text-muted-foreground transition-colors group-hover:text-foreground">
-                Iftakhar
-              </span>
-            </a>
-            <a
-              href="https://github.com/raiyen-zayed-rakin"
-              target="_blank"
-              rel="noreferrer"
-              className="group flex w-fit items-center gap-3"
-            >
-              <img
-                className="inline-block h-8 w-8 rounded-full border-2 border-border bg-muted object-cover transition-transform group-hover:scale-110 group-hover:border-primary"
-                src="https://github.com/raiyen-zayed-rakin.png"
-                alt="Raiyen Zayed Rakin"
-              />
-              <span className="text-sm text-muted-foreground transition-colors group-hover:text-foreground">
-                Raiyen
-              </span>
-            </a>
-            <a
-              href="https://github.com/abdulbarikyieash"
-              target="_blank"
-              rel="noreferrer"
-              className="group flex w-fit items-center gap-3"
-            >
-              <img
-                className="inline-block h-8 w-8 rounded-full border-2 border-border bg-muted object-cover transition-transform group-hover:scale-110 group-hover:border-primary"
-                src="https://github.com/abdulbarikyieash.png"
-                alt="Abdul Bari Kyieash"
-              />
-              <span className="text-sm text-muted-foreground transition-colors group-hover:text-foreground">
-                Abdul
-              </span>
-            </a>
+          <div className="flex flex-col gap-2.5">
+            <p className="text-xs font-medium text-muted-foreground">{t.builtBy}</p>
+            <div className="flex flex-wrap items-center gap-4">
+              {MAINTAINERS.map((person) => (
+                <a
+                  key={person.name}
+                  href={person.href}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="flex items-center gap-2 text-sm text-muted-foreground transition-colors hover:text-foreground"
+                >
+                  <Avatar size="sm">
+                    <AvatarImage src={person.avatar} alt={person.fullName} />
+                    <AvatarFallback>{person.initials}</AvatarFallback>
+                  </Avatar>
+                  <span>{person.name}</span>
+                </a>
+              ))}
+            </div>
           </div>
         </div>
-      </div>
-      <div className="mx-auto mt-6 max-w-245 border-t border-border px-6 pt-6 text-center text-sm text-muted-foreground md:flex md:justify-between md:text-left">
-        <p>&copy; {currentYear} RecruitBD. All rights reserved.</p>
-        <div className="mt-4 flex justify-center gap-6 md:mt-0">
-          <a href="#" className="transition-colors hover:text-foreground">
-            Twitter
-          </a>
-          <a href="#" className="transition-colors hover:text-foreground">
-            LinkedIn
-          </a>
+        <Separator />
+        <div className="flex flex-col items-center justify-between gap-3 text-xs text-muted-foreground sm:flex-row">
+          <p>&copy; {currentYear} RecruitBD-AI</p>
           <a
-            href="https://github.com/raiyen-zayed-rakin/RecruitBD-AI"
-            className="transition-colors hover:text-foreground"
+            href="https://github.com/RecruitBD-AI/RecruitBD-AI"
+            target="_blank"
+            rel="noreferrer"
+            className="inline-flex items-center gap-1 transition-colors hover:text-foreground"
           >
-            GitHub
+            <span>GitHub repository</span>
+            <ExternalLinkIcon className="size-3.5" />
           </a>
         </div>
       </div>

@@ -1,76 +1,121 @@
-import { XIcon } from "lucide-react";
+import { GitCompareArrowsIcon, XIcon } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import {
+  Card,
+  CardAction,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+import { TRANSLATIONS } from "@/i18n/translations";
 import { formatDeadline } from "@/lib/results";
+import { useRecruitmentStore } from "@/lib/store";
 import type { JobMatch } from "@/lib/types";
 
 export function JobComparePanel({ jobs, onClear }: { jobs: JobMatch[]; onClear: () => void }) {
-  if (jobs.length < 2) return null;
+  const language = useRecruitmentStore((state) => state.language);
+  const t = TRANSLATIONS[language];
+  if (jobs.length === 0) return null;
+
+  if (jobs.length === 1) {
+    return (
+      <Card size="sm" className="border-primary/30 bg-accent/40">
+        <CardContent className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2 text-sm">
+            <GitCompareArrowsIcon className="size-4 text-primary" />
+            <span>
+              <strong className="font-medium">{jobs[0].job_title}</strong> selected — choose 1 or 2
+              more jobs to compare side by side.
+            </span>
+          </div>
+          <Button type="button" variant="ghost" size="sm" onClick={onClear}>
+            <XIcon data-icon="inline-start" />
+            Clear
+          </Button>
+        </CardContent>
+      </Card>
+    );
+  }
 
   return (
-    <Card className="mb-6 border-primary/30">
-      <CardHeader className="flex flex-row items-center justify-between gap-2 pb-3">
-        <CardTitle className="text-base">Side-by-Side Comparison ({jobs.length})</CardTitle>
-        <Button type="button" variant="ghost" size="sm" onClick={onClear}>
-          <XIcon className="size-4" /> Clear
-        </Button>
+    <Card className="border-primary/30">
+      <CardHeader>
+        <CardTitle>
+          {t.compareTitle} ({jobs.length}/3)
+        </CardTitle>
+        <CardDescription>{t.compareDesc}</CardDescription>
+        <CardAction>
+          <Button type="button" variant="ghost" size="sm" onClick={onClear}>
+            <XIcon data-icon="inline-start" />
+            Clear
+          </Button>
+        </CardAction>
       </CardHeader>
-      <CardContent className="overflow-x-auto">
-        <table className="w-full text-left text-xs">
-          <thead>
-            <tr className="border-b border-border">
-              <th className="py-2 pr-3 font-medium text-muted-foreground">Dimension</th>
+      <CardContent>
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead className="w-36 text-muted-foreground">Dimension</TableHead>
               {jobs.map((job) => (
-                <th key={job.job_id} className="min-w-44 py-2 pr-3 font-semibold">
-                  {job.job_title}
-                  <div className="font-normal text-muted-foreground">{job.company}</div>
-                </th>
+                <TableHead key={job.job_id} className="min-w-44 whitespace-normal">
+                  <div className="font-semibold text-foreground">{job.job_title}</div>
+                  <div className="text-xs font-normal text-muted-foreground">{job.company}</div>
+                </TableHead>
               ))}
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-border">
-            <tr>
-              <td className="py-2 pr-3 text-muted-foreground">Overall Fit</td>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            <TableRow>
+              <TableCell className="text-muted-foreground">Overall fit</TableCell>
               {jobs.map((job) => (
-                <td key={job.job_id} className="py-2 pr-3 font-semibold text-primary">
+                <TableCell key={job.job_id} className="font-semibold text-primary tabular-nums">
                   {Math.round(job.final_score)}%
-                </td>
+                </TableCell>
               ))}
-            </tr>
-            <tr>
-              <td className="py-2 pr-3 text-muted-foreground">Location</td>
+            </TableRow>
+            <TableRow>
+              <TableCell className="text-muted-foreground">Location</TableCell>
               {jobs.map((job) => (
-                <td key={job.job_id} className="py-2 pr-3">
+                <TableCell key={job.job_id} className="whitespace-normal">
                   {job.location || "—"}
-                </td>
+                </TableCell>
               ))}
-            </tr>
-            <tr>
-              <td className="py-2 pr-3 text-muted-foreground">Salary</td>
+            </TableRow>
+            <TableRow>
+              <TableCell className="text-muted-foreground">Salary</TableCell>
               {jobs.map((job) => (
-                <td key={job.job_id} className="py-2 pr-3">
+                <TableCell key={job.job_id} className="whitespace-normal">
                   {job.salary_range || "Not listed"}
-                </td>
+                </TableCell>
               ))}
-            </tr>
-            <tr>
-              <td className="py-2 pr-3 text-muted-foreground">Deadline</td>
+            </TableRow>
+            <TableRow>
+              <TableCell className="text-muted-foreground">Deadline</TableCell>
               {jobs.map((job) => (
-                <td key={job.job_id} className="py-2 pr-3">
+                <TableCell key={job.job_id} className="tabular-nums">
                   {formatDeadline(job.deadline)}
-                </td>
+                </TableCell>
               ))}
-            </tr>
-            <tr>
-              <td className="py-2 pr-3 text-muted-foreground">Matched Skills</td>
+            </TableRow>
+            <TableRow>
+              <TableCell className="text-muted-foreground">Matched skills</TableCell>
               {jobs.map((job) => (
-                <td key={job.job_id} className="py-2 pr-3">
+                <TableCell key={job.job_id} className="whitespace-normal">
                   <div className="flex flex-wrap gap-1">
                     {job.matched_skills.length ? (
                       job.matched_skills.slice(0, 6).map((s) => (
-                        <Badge key={s} variant="secondary" className="text-[11px]">
+                        <Badge key={s} variant="secondary" className="font-normal">
                           {s}
                         </Badge>
                       ))
@@ -78,17 +123,17 @@ export function JobComparePanel({ jobs, onClear }: { jobs: JobMatch[]; onClear: 
                       <span className="text-muted-foreground">None</span>
                     )}
                   </div>
-                </td>
+                </TableCell>
               ))}
-            </tr>
-            <tr>
-              <td className="py-2 pr-3 text-muted-foreground">Missing Skills</td>
+            </TableRow>
+            <TableRow>
+              <TableCell className="text-muted-foreground">Missing skills</TableCell>
               {jobs.map((job) => (
-                <td key={job.job_id} className="py-2 pr-3">
+                <TableCell key={job.job_id} className="whitespace-normal">
                   <div className="flex flex-wrap gap-1">
                     {job.missing_skills.length ? (
                       job.missing_skills.slice(0, 6).map((s) => (
-                        <Badge key={s} variant="outline" className="text-[11px]">
+                        <Badge key={s} variant="outline" className="font-normal">
                           {s}
                         </Badge>
                       ))
@@ -96,11 +141,11 @@ export function JobComparePanel({ jobs, onClear }: { jobs: JobMatch[]; onClear: 
                       <span className="text-muted-foreground">None</span>
                     )}
                   </div>
-                </td>
+                </TableCell>
               ))}
-            </tr>
-          </tbody>
-        </table>
+            </TableRow>
+          </TableBody>
+        </Table>
       </CardContent>
     </Card>
   );

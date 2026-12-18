@@ -1,10 +1,35 @@
-import { ArrowLeftIcon, ExternalLinkIcon, LogInIcon, LogOutIcon, Trash2Icon } from "lucide-react";
+import {
+  ArrowLeftIcon,
+  BookmarkIcon,
+  CalendarIcon,
+  ExternalLinkIcon,
+  LogInIcon,
+  LogOutIcon,
+  MapPinIcon,
+  Trash2Icon,
+} from "lucide-react";
 import { useState } from "react";
 
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import {
+  Card,
+  CardAction,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
+import {
+  Empty,
+  EmptyContent,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+} from "@/components/ui/empty";
+import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import {
   Select,
@@ -14,6 +39,8 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { Spinner } from "@/components/ui/spinner";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { TRANSLATIONS } from "@/i18n/translations";
 import { deleteSavedJobRemote, errorMessage, fetchSavedJobs, patchSavedJobRemote } from "@/lib/api";
@@ -23,6 +50,21 @@ import { isSupabaseConfigured, signInWithPassword, signUpWithPassword } from "@/
 import type { SavedJobStatus } from "@/lib/types";
 
 const STATUSES: SavedJobStatus[] = ["saved", "applied", "interviewing", "offer", "rejected"];
+type FilterTab = "all" | SavedJobStatus;
+
+function isSavedJobStatus(value: unknown): value is SavedJobStatus {
+  return (
+    value === "saved" ||
+    value === "applied" ||
+    value === "interviewing" ||
+    value === "offer" ||
+    value === "rejected"
+  );
+}
+
+function isFilterTab(value: unknown): value is FilterTab {
+  return value === "all" || isSavedJobStatus(value);
+}
 
 export function TrackerView({ onBack }: { onBack: () => void }) {
   const language = useRecruitmentStore((state) => state.language);
@@ -35,6 +77,7 @@ export function TrackerView({ onBack }: { onBack: () => void }) {
   const removeSavedJobLocal = useRecruitmentStore((state) => state.removeSavedJobLocal);
   const t = TRANSLATIONS[language];
 
+  const [activeTab, setActiveTab] = useState<FilterTab>("all");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [authError, setAuthError] = useState<string | null>(null);
@@ -48,6 +91,11 @@ export function TrackerView({ onBack }: { onBack: () => void }) {
     offer: t.statusOffer,
     rejected: t.statusRejected,
   };
+
+  const statusItems = STATUSES.map((s) => ({ label: statusLabels[s], value: s }));
+
+  const filteredJobs =
+    activeTab === "all" ? savedJobs : savedJobs.filter((j) => j.status === activeTab);
 
   const handleAuth = async (mode: "signin" | "signup") => {
     setBusy(true);
@@ -94,44 +142,47 @@ export function TrackerView({ onBack }: { onBack: () => void }) {
   };
 
   return (
-    <div className="animate-fade-in-up space-y-6">
+    <div className="flex animate-fade-in-up flex-col gap-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h2 className="text-2xl font-semibold">{t.trackerTitle}</h2>
+        <div className="flex flex-col gap-1">
+          <h1 className="text-2xl font-semibold tracking-tight text-foreground">
+            {t.trackerTitle}
+          </h1>
           <p className="text-sm text-muted-foreground">
-            {authEmail
-              ? `Synced with account: ${authEmail}`
-              : "Session-only tracker (no browser storage). Sign in when Supabase is configured to sync across devices."}
+            {authEmail ? `Synced with account: ${authEmail}` : t.trackerLocalDesc}
           </p>
         </div>
         <div className="flex items-center gap-2">
           {authToken && (
             <Button
+              type="button"
               variant="outline"
               size="sm"
               onClick={() => {
                 setAuthSession(null, null);
               }}
             >
-              <LogOutIcon className="size-4" /> Sign out
+              <LogOutIcon data-icon="inline-start" />
+              Sign out
             </Button>
           )}
-          <Button variant="outline" size="sm" onClick={onBack}>
-            <ArrowLeftIcon className="size-4" /> {t.back}
+          <Button type="button" variant="outline" size="sm" onClick={onBack}>
+            <ArrowLeftIcon data-icon="inline-start" />
+            {t.back}
           </Button>
         </div>
       </div>
 
       {isSupabaseConfigured && !authToken && (
         <Card>
-          <CardHeader className="pb-3">
-            <CardTitle className="text-base">Sync saved jobs with your account</CardTitle>
+          <CardHeader>
+            <CardTitle>Sync saved jobs with your account</CardTitle>
             <CardDescription>
-              Optional Supabase account sign-in to keep your application tracker synced securely via
+              Optional Supabase account sign-in to keep your application tracker synced via
               Row-Level Security.
             </CardDescription>
           </CardHeader>
-          <CardContent className="space-y-3">
+          <CardContent className="flex flex-col gap-4">
             {authError && (
               <Alert variant="destructive">
                 <AlertDescription>{authError}</AlertDescription>
@@ -142,88 +193,157 @@ export function TrackerView({ onBack }: { onBack: () => void }) {
                 <AlertDescription>{authNotice}</AlertDescription>
               </Alert>
             )}
-            <div className="flex flex-wrap gap-2">
-              <Input
-                type="email"
-                placeholder="Email"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                className="min-w-52 flex-1"
-              />
-              <Input
-                type="password"
-                placeholder="Password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                className="min-w-44 flex-1"
-              />
-              <Button disabled={busy || !email || !password} onClick={() => handleAuth("signin")}>
-                <LogInIcon className="size-4" /> Sign in
-              </Button>
-              <Button
-                variant="outline"
-                disabled={busy || !email || !password}
-                onClick={() => handleAuth("signup")}
-              >
-                Create account
-              </Button>
-            </div>
+            <FieldGroup className="flex flex-col gap-3 sm:flex-row sm:items-end">
+              <Field className="flex-1">
+                <FieldLabel htmlFor="tracker-email">Email</FieldLabel>
+                <Input
+                  id="tracker-email"
+                  type="email"
+                  placeholder="you@example.com"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                />
+              </Field>
+              <Field className="flex-1">
+                <FieldLabel htmlFor="tracker-password">Password</FieldLabel>
+                <Input
+                  id="tracker-password"
+                  type="password"
+                  placeholder="Password"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                />
+              </Field>
+              <div className="flex gap-2">
+                <Button
+                  type="button"
+                  disabled={busy || !email || !password}
+                  onClick={() => handleAuth("signin")}
+                >
+                  {busy ? (
+                    <Spinner data-icon="inline-start" />
+                  ) : (
+                    <LogInIcon data-icon="inline-start" />
+                  )}
+                  Sign in
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={busy || !email || !password}
+                  onClick={() => handleAuth("signup")}
+                >
+                  Create account
+                </Button>
+              </div>
+            </FieldGroup>
           </CardContent>
         </Card>
       )}
 
-      {/* Pipeline Summary */}
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
-        {STATUSES.map((status) => (
-          <Card key={status} className="px-4 py-3">
-            <div className="text-[11px] text-muted-foreground uppercase">
-              {statusLabels[status]}
-            </div>
-            <div className="text-xl font-semibold">
-              {savedJobs.filter((j) => j.status === status).length}
-            </div>
-          </Card>
-        ))}
-      </div>
+      <Tabs
+        value={activeTab}
+        onValueChange={(val) => {
+          if (isFilterTab(val)) {
+            setActiveTab(val);
+          }
+        }}
+      >
+        <TabsList className="w-full flex-wrap justify-start gap-1 p-1 group-data-horizontal/tabs:h-auto">
+          <TabsTrigger value="all" className="flex-none gap-1.5 px-3">
+            <span>{t.allStatuses}</span>
+            <Badge variant="secondary" className="px-1.5 py-0 text-[11px] tabular-nums">
+              {savedJobs.length}
+            </Badge>
+          </TabsTrigger>
+          {STATUSES.map((status) => {
+            const count = savedJobs.filter((j) => j.status === status).length;
+            return (
+              <TabsTrigger key={status} value={status} className="flex-none gap-1.5 px-3">
+                <span>{statusLabels[status]}</span>
+                <Badge variant="secondary" className="px-1.5 py-0 text-[11px] tabular-nums">
+                  {count}
+                </Badge>
+              </TabsTrigger>
+            );
+          })}
+        </TabsList>
+      </Tabs>
 
-      {savedJobs.length === 0 ? (
-        <Card className="p-8 text-center">
-          <p className="text-sm text-muted-foreground">{t.trackerEmpty}</p>
-        </Card>
+      {filteredJobs.length === 0 ? (
+        <Empty className="border border-border">
+          <EmptyHeader>
+            <EmptyMedia variant="icon">
+              <BookmarkIcon />
+            </EmptyMedia>
+            <EmptyTitle>
+              {savedJobs.length === 0 || activeTab === "all"
+                ? "No saved jobs yet"
+                : `No jobs marked "${statusLabels[activeTab]}"`}
+            </EmptyTitle>
+            <EmptyDescription>
+              {savedJobs.length === 0
+                ? t.trackerEmpty
+                : "Switch to All or update an application's status to see it here."}
+            </EmptyDescription>
+          </EmptyHeader>
+          <EmptyContent>
+            {savedJobs.length === 0 ? (
+              <Button type="button" variant="outline" onClick={onBack}>
+                <ArrowLeftIcon data-icon="inline-start" />
+                {t.back}
+              </Button>
+            ) : (
+              <Button type="button" variant="outline" onClick={() => setActiveTab("all")}>
+                Show all saved jobs
+              </Button>
+            )}
+          </EmptyContent>
+        </Empty>
       ) : (
-        <div className="space-y-3">
-          {savedJobs.map((job) => (
-            <Card key={job.job_id} className="p-5">
-              <div className="flex flex-wrap items-start justify-between gap-3">
-                <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <h3 className="text-base font-semibold">{job.job_title}</h3>
-                    {job.match_score != null && (
-                      <Badge variant="secondary">{Math.round(job.match_score)}% fit</Badge>
-                    )}
-                  </div>
-                  <p className="text-xs text-muted-foreground">
-                    {job.company || "Company not listed"}
-                    {job.location ? ` · ${job.location}` : ""}
-                    {job.deadline ? ` · Deadline: ${formatDeadline(job.deadline)}` : ""}
-                  </p>
+        <div className="flex flex-col gap-3">
+          {filteredJobs.map((job) => (
+            <Card key={job.job_id}>
+              <CardHeader>
+                <div className="flex flex-wrap items-center gap-2">
+                  <CardTitle>{job.job_title}</CardTitle>
+                  {job.match_score != null && (
+                    <Badge variant="secondary" className="tabular-nums">
+                      {Math.round(job.match_score)}% fit
+                    </Badge>
+                  )}
                 </div>
-                <div className="flex items-center gap-2">
+                <CardDescription className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
+                  <span>{job.company || "Company not listed"}</span>
+                  {job.location && (
+                    <span className="inline-flex items-center gap-1">
+                      <MapPinIcon className="size-3.5" />
+                      {job.location}
+                    </span>
+                  )}
+                  {job.deadline && (
+                    <span className="inline-flex items-center gap-1 tabular-nums">
+                      <CalendarIcon className="size-3.5" />
+                      Deadline {formatDeadline(job.deadline)}
+                    </span>
+                  )}
+                </CardDescription>
+                <CardAction className="flex items-center gap-2">
                   <Select
-                    items={STATUSES.map((s) => ({ label: statusLabels[s], value: s }))}
+                    items={statusItems}
                     value={job.status}
                     onValueChange={(val) => {
                       if (val) void handleStatusChange(job.job_id, val);
                     }}
                   >
-                    <SelectTrigger className="w-36">
+                    <SelectTrigger className="w-36" aria-label={`Status for ${job.job_title}`}>
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
                       <SelectGroup>
-                        {STATUSES.map((s) => (
-                          <SelectItem key={s} value={s}>
-                            {statusLabels[s]}
+                        {statusItems.map((item) => (
+                          <SelectItem key={item.value} value={item.value}>
+                            {item.label}
                           </SelectItem>
                         ))}
                       </SelectGroup>
@@ -231,6 +351,7 @@ export function TrackerView({ onBack }: { onBack: () => void }) {
                   </Select>
                   {/^\d+$/.test(job.job_id) && (
                     <Button
+                      type="button"
                       variant="outline"
                       size="icon-sm"
                       aria-label="Open on Bdjobs"
@@ -242,28 +363,37 @@ export function TrackerView({ onBack }: { onBack: () => void }) {
                         )
                       }
                     >
-                      <ExternalLinkIcon className="size-4" />
+                      <ExternalLinkIcon />
                     </Button>
                   )}
                   <Button
+                    type="button"
                     variant="ghost"
                     size="icon-sm"
                     aria-label="Remove saved job"
                     className="text-destructive"
                     onClick={() => void handleRemove(job.job_id)}
                   >
-                    <Trash2Icon className="size-4" />
+                    <Trash2Icon />
                   </Button>
-                </div>
-              </div>
-              <Textarea
-                className="mt-3 text-xs"
-                rows={2}
-                placeholder="Application notes, interview dates, recruiter contact…"
-                value={job.notes}
-                onChange={(e) => updateSavedJobLocal(job.job_id, { notes: e.target.value })}
-                onBlur={(e) => void handleNotesBlur(job.job_id, e.target.value)}
-              />
+                </CardAction>
+              </CardHeader>
+
+              <CardContent>
+                <Field>
+                  <FieldLabel htmlFor={`notes-${job.job_id}`} className="sr-only">
+                    Application notes for {job.job_title}
+                  </FieldLabel>
+                  <Textarea
+                    id={`notes-${job.job_id}`}
+                    rows={2}
+                    placeholder={t.trackerNotesPlaceholder}
+                    value={job.notes}
+                    onChange={(e) => updateSavedJobLocal(job.job_id, { notes: e.target.value })}
+                    onBlur={(e) => void handleNotesBlur(job.job_id, e.target.value)}
+                  />
+                </Field>
+              </CardContent>
             </Card>
           ))}
         </div>

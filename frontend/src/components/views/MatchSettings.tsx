@@ -1,9 +1,17 @@
-import { ArrowRightIcon, BriefcaseIcon } from "lucide-react";
+import { ArrowRightIcon, BriefcaseIcon, XIcon } from "lucide-react";
 import { useState } from "react";
 
 import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardFooter,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import {
@@ -14,31 +22,47 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { Switch } from "@/components/ui/switch";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import { BD_DISTRICTS, TRANSLATIONS } from "@/i18n/translations";
 import { useBackendHealth } from "@/lib/queries";
 import { useRecruitmentStore } from "@/lib/store";
-import { splitList, validateMatchRequest } from "@/lib/validation";
+import type { Preferences } from "@/lib/types";
+import { validateMatchRequest } from "@/lib/validation";
 
-const workplaces = [
-  { label: "Any workplace", value: "any" },
-  { label: "Remote", value: "remote" },
-  { label: "Office", value: "office" },
-  { label: "Hybrid", value: "hybrid" },
-];
+function isWorkplace(value: unknown): value is Preferences["workplace"] {
+  return value === "any" || value === "remote" || value === "office" || value === "hybrid";
+}
 
 export function MatchSettings({ onMatch }: { onMatch: () => void }) {
   const preferences = useRecruitmentStore((state) => state.preferences);
   const topN = useRecruitmentStore((state) => state.topN);
   const cv = useRecruitmentStore((state) => state.cvDraft);
   const isDemo = useRecruitmentStore((state) => state.isDemo);
+  const language = useRecruitmentStore((state) => state.language);
+  const t = TRANSLATIONS[language];
+
   const [topText, setTopText] = useState(String(topN));
-  const [locations, setLocations] = useState(preferences.locations.join(", "));
   const [salary, setSalary] = useState(preferences.minimum_salary?.toString() ?? "");
   const { data: health, isError: healthError } = useBackendHealth();
+
+  const workplaces: { label: string; value: Preferences["workplace"] }[] = [
+    { label: t.workplaceAny, value: "any" },
+    { label: t.workplaceRemote, value: "remote" },
+    { label: t.workplaceOffice, value: "office" },
+    { label: t.workplaceHybrid, value: "hybrid" },
+  ];
+
+  const extraLocations = preferences.locations.filter((loc) => !BD_DISTRICTS.includes(loc));
+  const locationOptions = [...extraLocations, ...BD_DISTRICTS].map((place) => ({
+    label: place,
+    value: place,
+  }));
+
   const unavailable =
     !isDemo && !healthError && health && (!health.model_loaded || !health.snapshot.available);
   const nextPreferences = {
     ...preferences,
-    locations: splitList(locations),
     minimum_salary: salary === "" ? null : Number(salary),
   };
   const invalidTop =
@@ -49,67 +73,77 @@ export function MatchSettings({ onMatch }: { onMatch: () => void }) {
       ? validateMatchRequest({ cv, preferences: nextPreferences }, Number(topText))
       : "A profile is required.";
 
+  const handleSubmit = (event: React.FormEvent) => {
+    event.preventDefault();
+    if (validation || unavailable) return;
+    const state = useRecruitmentStore.getState();
+    state.setTopN(Number(topText));
+    state.setPreferences(nextPreferences);
+    onMatch();
+  };
+
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Match settings</CardTitle>
+        <CardTitle>{t.matchPreferences}</CardTitle>
         <CardDescription>Filter eligible listings before ranking.</CardDescription>
       </CardHeader>
-      <CardContent>
-        <form
-          onSubmit={(event) => {
-            event.preventDefault();
-            if (validation || unavailable) return;
-            const state = useRecruitmentStore.getState();
-            state.setTopN(Number(topText));
-            state.setPreferences(nextPreferences);
-            onMatch();
-          }}
-        >
+
+      <form id="match-preferences-form" onSubmit={handleSubmit}>
+        <CardContent className="flex flex-col gap-5">
           <FieldGroup>
-            <Field data-invalid={invalidTop || undefined}>
-              <FieldLabel htmlFor="top-results">Top results</FieldLabel>
-              <Input
-                id="top-results"
-                type="number"
-                min={1}
-                max={100}
-                step={1}
-                required
-                value={topText}
-                aria-invalid={invalidTop}
-                onChange={(event) => setTopText(event.target.value)}
-              />
-              <FieldDescription>Return 1–100 listings.</FieldDescription>
-            </Field>
             <Field>
-              <FieldLabel htmlFor="locations">Preferred locations</FieldLabel>
-              <Input
-                id="locations"
-                placeholder="Dhaka, Chattogram"
-                value={locations}
-                onChange={(event) => setLocations(event.target.value)}
-              />
-              <FieldDescription>
-                Up to 10 locations, separated by commas. Remote listings are eligible for any
-                location.
-              </FieldDescription>
-            </Field>
-            <Field>
-              <FieldLabel htmlFor="workplace">Workplace</FieldLabel>
-              <Select
-                items={workplaces}
-                value={preferences.workplace}
-                onValueChange={(value) => {
-                  if (value) useRecruitmentStore.getState().setPreferences({ workplace: value });
+              <FieldLabel id="workplace-label">Workplace</FieldLabel>
+              <ToggleGroup
+                aria-labelledby="workplace-label"
+                variant="outline"
+                size="sm"
+                spacing={0}
+                className="w-full"
+                value={[preferences.workplace]}
+                onValueChange={(next) => {
+                  const value = next[0];
+                  if (isWorkplace(value)) {
+                    useRecruitmentStore.getState().setPreferences({ workplace: value });
+                  }
                 }}
               >
-                <SelectTrigger id="workplace" className="w-full">
-                  <SelectValue />
+                {workplaces.map((item) => (
+                  <ToggleGroupItem
+                    key={item.value}
+                    value={item.value}
+                    className="flex-1 data-pressed:bg-accent data-pressed:text-accent-foreground"
+                  >
+                    {item.label}
+                  </ToggleGroupItem>
+                ))}
+              </ToggleGroup>
+            </Field>
+
+            <Field>
+              <FieldLabel htmlFor="locations">{t.preferredLocations}</FieldLabel>
+              <Select
+                multiple
+                items={locationOptions}
+                value={preferences.locations}
+                onValueChange={(next) => {
+                  useRecruitmentStore.getState().setPreferences({ locations: next.slice(0, 10) });
+                }}
+              >
+                <SelectTrigger id="locations" className="w-full">
+                  <SelectValue>
+                    {(value: string[]) =>
+                      value.length === 0
+                        ? "Any location"
+                        : value.length <= 2
+                          ? value.join(", ")
+                          : `${value.length} locations selected`
+                    }
+                  </SelectValue>
                 </SelectTrigger>
-                <SelectContent>
+                <SelectContent alignItemWithTrigger={false} side="bottom" className="max-h-60">
                   <SelectGroup>
-                    {workplaces.map((item) => (
+                    {locationOptions.map((item) => (
                       <SelectItem key={item.value} value={item.value}>
                         {item.label}
                       </SelectItem>
@@ -117,56 +151,111 @@ export function MatchSettings({ onMatch }: { onMatch: () => void }) {
                   </SelectGroup>
                 </SelectContent>
               </Select>
-            </Field>
-            <Field>
-              <FieldLabel htmlFor="minimum-salary">Minimum salary (BDT)</FieldLabel>
-              <Input
-                id="minimum-salary"
-                type="number"
-                min={0}
-                max={10000000}
-                step={1}
-                placeholder="No minimum"
-                value={salary}
-                onChange={(event) => setSalary(event.target.value)}
-              />
+              {preferences.locations.length > 0 && (
+                <div className="flex flex-wrap gap-1.5 pt-1">
+                  {preferences.locations.map((loc) => (
+                    <Badge key={loc} variant="secondary" className="gap-1 font-normal">
+                      <span>{loc}</span>
+                      <button
+                        type="button"
+                        aria-label={`Remove ${loc}`}
+                        className="cursor-pointer rounded-full opacity-75 transition-opacity hover:opacity-100"
+                        onClick={() =>
+                          useRecruitmentStore.getState().setPreferences({
+                            locations: preferences.locations.filter((item) => item !== loc),
+                          })
+                        }
+                      >
+                        <XIcon className="size-3" />
+                      </button>
+                    </Badge>
+                  ))}
+                </div>
+              )}
               <FieldDescription>
-                Listings with unknown salary remain eligible and carry an uncertainty.
+                Select up to 10 locations. Remote jobs remain eligible everywhere.
               </FieldDescription>
             </Field>
-            <Field orientation="horizontal">
-              <input
+
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <Field>
+                <FieldLabel htmlFor="minimum-salary">{t.minimumSalary}</FieldLabel>
+                <Input
+                  id="minimum-salary"
+                  type="number"
+                  min={0}
+                  max={10000000}
+                  step={1}
+                  placeholder="No minimum"
+                  value={salary}
+                  onChange={(event) => setSalary(event.target.value)}
+                />
+              </Field>
+
+              <Field data-invalid={invalidTop || undefined}>
+                <FieldLabel htmlFor="top-results">{t.topResults}</FieldLabel>
+                <Input
+                  id="top-results"
+                  type="number"
+                  min={1}
+                  max={100}
+                  step={1}
+                  required
+                  value={topText}
+                  aria-invalid={invalidTop}
+                  onChange={(event) => setTopText(event.target.value)}
+                />
+              </Field>
+            </div>
+
+            <Field
+              orientation="horizontal"
+              className="justify-between rounded-lg border border-border p-3"
+            >
+              <div className="flex flex-col gap-0.5">
+                <FieldLabel htmlFor="exclude-gaps">{t.excludeGaps}</FieldLabel>
+                <FieldDescription>
+                  Hide roles with a verified experience or degree shortfall.
+                </FieldDescription>
+              </div>
+              <Switch
                 id="exclude-gaps"
-                type="checkbox"
                 checked={preferences.exclude_confirmed_requirement_gaps}
-                onChange={(event) =>
+                onCheckedChange={(checked) =>
                   useRecruitmentStore
                     .getState()
-                    .setPreferences({ exclude_confirmed_requirement_gaps: event.target.checked })
+                    .setPreferences({ exclude_confirmed_requirement_gaps: checked })
                 }
               />
-              <FieldLabel htmlFor="exclude-gaps">Exclude confirmed requirement gaps</FieldLabel>
             </Field>
-            {validation && <FieldError>{validation}</FieldError>}
-            {unavailable && (
-              <Alert>
-                <AlertDescription>
-                  The matching model or job index is unavailable. Try again after the backend is
-                  configured.
-                </AlertDescription>
-              </Alert>
-            )}
-            <FieldDescription>
-              Scores indicate relative fit using skills, experience, education, semantic and keyword
-              similarity, and location.
-            </FieldDescription>
-            <Button type="submit" disabled={Boolean(validation || unavailable)} className="w-full">
-              <BriefcaseIcon data-icon="inline-start" /> Run matching{" "}
-              <ArrowRightIcon data-icon="inline-end" />
-            </Button>
           </FieldGroup>
-        </form>
-      </CardContent>
+
+          {validation && <FieldError>{validation}</FieldError>}
+          {unavailable && (
+            <Alert>
+              <AlertDescription>
+                The matching model or job index is unavailable. Try again once the backend is ready.
+              </AlertDescription>
+            </Alert>
+          )}
+        </CardContent>
+
+        <CardFooter className="mt-5 flex flex-col gap-3 border-t border-border pt-4">
+          <Button
+            type="submit"
+            size="lg"
+            disabled={Boolean(validation || unavailable)}
+            className="w-full"
+          >
+            <BriefcaseIcon data-icon="inline-start" />
+            {t.findMatches}
+            <ArrowRightIcon data-icon="inline-end" />
+          </Button>
+          <p className="text-center text-xs text-muted-foreground">
+            Ranks relative fit across skills, experience, education, semantic match, and location.
+          </p>
+        </CardFooter>
+      </form>
     </Card>
   );
 }

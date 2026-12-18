@@ -2,39 +2,43 @@ import { MonitorIcon, MoonIcon, SunIcon } from "lucide-react";
 import { memo } from "react";
 
 import { useTheme } from "@/components/theme-provider";
-import { cn } from "@/lib/utils";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+
+const OPTIONS = [
+  { value: "light", label: "Light theme", icon: SunIcon },
+  { value: "dark", label: "Dark theme", icon: MoonIcon },
+  { value: "system", label: "System theme", icon: MonitorIcon },
+] as const;
 
 export const ThemeToggle = memo(function ThemeToggle() {
   const { theme, setTheme } = useTheme();
 
-  const options = [
-    { value: "light", label: "Light", icon: SunIcon },
-    { value: "dark", label: "Dark", icon: MoonIcon },
-    { value: "system", label: "System", icon: MonitorIcon },
-  ] as const;
-
   return (
-    <div className="flex items-center gap-0.5 rounded-sm bg-muted p-1">
-      {options.map(({ value, label, icon: Icon }) => {
-        const active = theme === value;
-
-        return (
-          <button
-            key={value}
-            onClick={() => setTheme(value)}
-            title={label}
-            className={cn(
-              "item-center flex rounded p-1",
-              active
-                ? "bg-background text-foreground shadow-sm dark:bg-border"
-                : "text-muted-foreground hover:bg-background/50",
-            )}
-          >
-            <Icon size={16} />
-            <span className="hidden">{label}</span>
-          </button>
-        );
-      })}
-    </div>
+    <ToggleGroup
+      aria-label="Color theme"
+      spacing={0}
+      variant="outline"
+      size="sm"
+      value={[theme]}
+      onValueChange={(next) => {
+        const value = next[0];
+        if (value === "light" || value === "dark" || value === "system") {
+          setTheme(value);
+        }
+      }}
+    >
+      {OPTIONS.map(({ value, label, icon: Icon }) => (
+        <ToggleGroupItem
+          key={value}
+          value={value}
+          aria-label={label}
+          title={label}
+          className="data-pressed:bg-muted data-pressed:text-foreground"
+        >
+          <Icon />
+          <span className="sr-only">{label}</span>
+        </ToggleGroupItem>
+      ))}
+    </ToggleGroup>
   );
 });

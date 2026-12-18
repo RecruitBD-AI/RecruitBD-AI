@@ -1,10 +1,12 @@
 import {
   ArrowRightIcon,
   BadgeAlertIcon,
-  CheckLineIcon,
+  CheckIcon,
+  CpuIcon,
   FileTextIcon,
+  ListChecksIcon,
   PenLineIcon,
-  SparklesIcon,
+  ShieldCheckIcon,
   UploadIcon,
   XIcon,
   ZapIcon,
@@ -14,7 +16,15 @@ import { useRef, useState } from "react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader } from "@/components/ui/card";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardFooter,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
+import { Separator } from "@/components/ui/separator";
 import { TRANSLATIONS } from "@/i18n/translations";
 import { useBackendHealth } from "@/lib/queries";
 import { useRecruitmentStore } from "@/lib/store";
@@ -24,6 +34,7 @@ import { validateFile } from "@/lib/validation";
 interface UploadViewProps {
   error: string | null;
   onParse: () => void;
+  onRunDemo: () => void;
 }
 
 const formatBytes = (bytes: number) => {
@@ -32,12 +43,13 @@ const formatBytes = (bytes: number) => {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 };
 
-export function UploadView({ error: parseError, onParse }: UploadViewProps) {
+const FORMAT_BADGES = ["PDF", "DOCX", "PNG / JPG / WebP"] as const;
+
+export function UploadView({ error: parseError, onParse, onRunDemo }: UploadViewProps) {
   const file = useRecruitmentStore((state) => state.file);
   const isDemo = useRecruitmentStore((state) => state.isDemo);
   const uploadError = useRecruitmentStore((state) => state.uploadError);
   const setFile = useRecruitmentStore((state) => state.setFile);
-  const onDemo = useRecruitmentStore((state) => state.selectDemo);
   const onManual = useRecruitmentStore((state) => state.startManualProfile);
   const language = useRecruitmentStore((state) => state.language);
   const t = TRANSLATIONS[language];
@@ -47,97 +59,116 @@ export function UploadView({ error: parseError, onParse }: UploadViewProps) {
   const parserUnavailable = !isDemo && !healthError && health?.parser_configured === false;
 
   return (
-    <div className="animate-fade-in-up">
-      {/* Hero */}
-      <div className="mb-14">
-        <div className="mb-4 flex items-center gap-2.5">
-          <Badge variant="outline" className="bg-primary/15 tracking-wider text-primary">
-            <SparklesIcon />
-            {t.badgeNew}
-          </Badge>
-          <span className="text-[13px] text-muted-foreground">{t.heroTag}</span>
-        </div>
-        <h1 className="mb-3.5 font-serif text-[clamp(36px,6vw,58px)] leading-[1.1]">
-          {t.heroTitle1}
-          <br />
-          <em className="text-primary">{t.heroTitle2}</em>
+    <div className="flex animate-fade-in-up flex-col gap-10">
+      <div className="flex flex-col gap-3">
+        <p className="text-sm font-medium text-primary">{t.heroTag}</p>
+        <h1 className="max-w-3xl font-serif text-3xl leading-[1.12] tracking-tight text-foreground sm:text-5xl">
+          {t.heroTitle1} {t.heroTitle2}
         </h1>
-        <p className="max-w-120 text-[15px] text-muted-foreground">{t.heroDesc}</p>
+        <p className="max-w-2xl text-base leading-relaxed text-muted-foreground">{t.heroDesc}</p>
       </div>
 
-      <div className="grid gap-5 lg:grid-cols-5">
-        {/* Upload Card */}
-        <Card className="gap-1 overflow-hidden py-2 lg:col-span-3">
-          <CardHeader className="border-b border-border pt-4">
-            <p className="mb-0.5 text-sm font-bold">{t.uploadTitle}</p>
-            <span className="text-xs text-muted-foreground">{t.uploadHint}</span>
+      <div className="grid items-start gap-6 lg:grid-cols-12">
+        <Card className="lg:col-span-7">
+          <CardHeader>
+            <CardTitle>{t.uploadTitle}</CardTitle>
+            <CardDescription>{t.uploadHint}</CardDescription>
           </CardHeader>
 
-          <CardContent className="flex flex-1 flex-col px-6 py-4">
+          <CardContent className="flex flex-col gap-4">
             {error && (
-              <Alert variant="destructive" className="mb-3">
-                <BadgeAlertIcon size={18} />
+              <Alert variant="destructive">
+                <BadgeAlertIcon />
                 <AlertDescription>{error}</AlertDescription>
               </Alert>
             )}
             {parserUnavailable && (
-              <Alert className="mb-3">
+              <Alert>
                 <AlertDescription>
-                  The CV parser is not configured yet. You can still explore the demo.
+                  The CV parser is not configured yet. You can still try the sample CV or build a
+                  profile manually.
                 </AlertDescription>
               </Alert>
             )}
 
-            {/* Drop Zone */}
             <DropZone file={file} canParse={canParse} />
 
-            {/* Selected File */}
             {(file || isDemo) && (
-              <div className="mb-4 flex items-center gap-3 rounded-md border border-primary/10 bg-primary/5 p-3">
-                <div className="text-primary">
-                  <FileTextIcon />
-                </div>
+              <div className="flex items-center gap-3 rounded-lg border border-primary/25 bg-accent px-3.5 py-3">
+                <FileTextIcon className="size-5 shrink-0 text-primary" />
                 <div className="min-w-0 flex-1">
-                  <div className="truncate text-[13px] font-medium">
+                  <div className="truncate text-sm font-medium text-foreground">
                     {isDemo ? "Sample CV (demo)" : file?.name}
                   </div>
-                  <div className="font-mono text-[11px] text-muted-foreground">
+                  <div className="text-xs text-muted-foreground tabular-nums">
                     {isDemo ? "Illustrative profile; no upload required" : formatBytes(file!.size)}
                   </div>
                 </div>
-                <button
-                  className="cursor-pointer p-0.5 text-muted-foreground"
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-sm"
                   aria-label="Remove selected CV"
                   onClick={() => setFile(null)}
                 >
-                  <XIcon size={18} />
-                </button>
+                  <XIcon />
+                </Button>
               </div>
             )}
+          </CardContent>
 
-            {/* Buttons */}
-            <div className="flex flex-wrap gap-2">
-              <Button
-                className="flex-1"
-                disabled={!canParse || parserUnavailable}
-                onClick={onParse}
-              >
-                <ArrowRightIcon /> {t.analyzeCv}
+          <CardFooter className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4">
+            <span className="text-xs text-muted-foreground">{t.fileSizeLimit}</span>
+            <Button
+              type="button"
+              size="lg"
+              disabled={!canParse || parserUnavailable}
+              onClick={onParse}
+            >
+              {t.analyzeCv}
+              <ArrowRightIcon data-icon="inline-end" />
+            </Button>
+          </CardFooter>
+        </Card>
+
+        <Card className="lg:col-span-5">
+          <CardHeader>
+            <CardTitle>{t.orStartWith}</CardTitle>
+            <CardDescription>{t.orStartDesc}</CardDescription>
+          </CardHeader>
+          <CardContent className="flex flex-col gap-4">
+            <div className="flex flex-col gap-2.5">
+              <Button type="button" variant="outline" className="justify-start" onClick={onRunDemo}>
+                <ZapIcon data-icon="inline-start" />
+                {t.tryDemo}
               </Button>
-              <Button variant="outline" disabled={canParse} onClick={onManual}>
-                <PenLineIcon />
+              <Button type="button" variant="outline" className="justify-start" onClick={onManual}>
+                <PenLineIcon data-icon="inline-start" />
                 {t.manualProfile}
               </Button>
-              <Button variant="outline" disabled={canParse} onClick={onDemo}>
-                <ZapIcon />
-                {t.demo}
-              </Button>
+            </div>
+
+            <Separator />
+
+            <div className="flex flex-col gap-3.5 text-sm">
+              <p className="font-medium text-foreground">{t.localPrivacyTitle}</p>
+              <div className="flex flex-col gap-3 text-xs leading-relaxed text-muted-foreground">
+                <div className="flex items-start gap-2.5">
+                  <ShieldCheckIcon className="mt-0.5 size-4 shrink-0 text-primary" />
+                  <span>{t.privacyPoint1}</span>
+                </div>
+                <div className="flex items-start gap-2.5">
+                  <CpuIcon className="mt-0.5 size-4 shrink-0 text-primary" />
+                  <span>{t.privacyPoint2}</span>
+                </div>
+                <div className="flex items-start gap-2.5">
+                  <ListChecksIcon className="mt-0.5 size-4 shrink-0 text-primary" />
+                  <span>{t.privacyPoint3}</span>
+                </div>
+              </div>
             </div>
           </CardContent>
         </Card>
-
-        {/* How it works */}
-        <ProcessSteps />
       </div>
     </div>
   );
@@ -153,6 +184,8 @@ function DropZone({ file, canParse }: DropZoneProps) {
   const inputRef = useRef<HTMLInputElement>(null);
   const setFile = useRecruitmentStore((state) => state.setFile);
   const setUploadError = useRecruitmentStore((state) => state.setUploadError);
+  const language = useRecruitmentStore((state) => state.language);
+  const t = TRANSLATIONS[language];
 
   const handleFile = (nextFile: File) => {
     const error = validateFile(nextFile);
@@ -191,9 +224,10 @@ function DropZone({ file, canParse }: DropZoneProps) {
         if (event.target !== inputRef.current) inputRef.current?.click();
       }}
       className={cn(
-        "relative mb-3 flex flex-1 flex-col items-center justify-center gap-1 rounded-md border-2 border-dashed py-8 transition-all duration-200 hover:border-primary hover:bg-primary/5",
-        dragging ? "border-primary bg-primary/5" : "cursor-pointer border-border bg-muted",
-        canParse ? "bg-primary/5" : "",
+        "flex min-h-56 cursor-pointer flex-col items-center justify-center gap-3 rounded-lg border-2 border-dashed px-6 py-10 text-center transition-colors focus-visible:outline-2 focus-visible:outline-ring",
+        dragging || canParse
+          ? "border-primary/50 bg-accent"
+          : "border-border bg-muted/40 hover:border-primary/40 hover:bg-muted/70",
       )}
     >
       <input
@@ -208,61 +242,20 @@ function DropZone({ file, canParse }: DropZoneProps) {
           e.target.value = "";
         }}
       />
-      <div className="mx-auto mb-2 flex items-center justify-center rounded-md bg-transparent text-primary">
-        {canParse ? <CheckLineIcon /> : <UploadIcon />}
+      <div className="flex size-11 items-center justify-center rounded-full bg-background text-primary shadow-xs ring-1 ring-border">
+        {canParse ? <CheckIcon className="size-5" /> : <UploadIcon className="size-5" />}
       </div>
-      <div className="mb-0.5 text-sm font-medium">{file ? "File ready" : "Drop your CV here"}</div>
-      <div className="text-xs text-muted-foreground">{file ? file.name : "or click to browse"}</div>
-    </div>
-  );
-}
-
-const STEP_COLORS = ["text-chart-1", "text-chart-2", "text-chart-3", "text-chart-4"] as const;
-
-type ProcessStep = {
-  title: string;
-  desc: string;
-};
-
-const PROCESS_STEPS: ProcessStep[] = [
-  {
-    title: "Parse",
-    desc: "Extracts skills, experience, education and employment history into a structured profile.",
-  },
-  {
-    title: "Embed",
-    desc: "Retrieves relevant listings using semantic embeddings and keyword search.",
-  },
-  {
-    title: "Score",
-    desc: "Scores skills, education, experience, semantic similarity, keyword overlap and location fit.",
-  },
-  {
-    title: "Rank",
-    desc: "Returns top N matches with full score breakdowns, salary, deadlines and apply links.",
-  },
-];
-
-function StepCard({ item, index }: { item: ProcessStep; index: number }) {
-  return (
-    <Card className="flex flex-row items-start gap-3.5 px-4 py-5">
-      <div className={cn("min-w-6 pt-0.5 text-xl font-medium", STEP_COLORS[index])}>
-        {String(index + 1).padStart(2, "0")}
+      <div className="flex flex-col gap-1">
+        <div className="text-sm font-medium text-foreground">{file ? t.fileReady : t.dropHere}</div>
+        <div className="text-xs text-muted-foreground">{file ? t.replaceFile : t.clickBrowse}</div>
       </div>
-      <div>
-        <div className="mb-0.5 text-sm font-semibold">{item.title}</div>
-        <div className="text-xs leading-relaxed text-muted-foreground">{item.desc}</div>
+      <div className="flex flex-wrap justify-center gap-1.5 pt-1">
+        {FORMAT_BADGES.map((fmt) => (
+          <Badge key={fmt} variant="secondary" className="font-normal">
+            {fmt}
+          </Badge>
+        ))}
       </div>
-    </Card>
-  );
-}
-
-function ProcessSteps() {
-  return (
-    <div className="flex flex-col gap-3 lg:col-span-2">
-      {PROCESS_STEPS.map((item, idx) => (
-        <StepCard key={item.title} item={item} index={idx} />
-      ))}
     </div>
   );
 }
