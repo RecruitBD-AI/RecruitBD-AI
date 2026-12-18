@@ -20,7 +20,7 @@ def ensure_model_bundle() -> None:
         return
     if model_dir.exists():
         shutil.rmtree(model_dir)
-    revision = os.getenv("MODEL_REVISION", DEFAULT_MODEL_REVISION)
+    revision = (os.getenv("MODEL_REVISION") or "").strip() or DEFAULT_MODEL_REVISION
     prepare_model(revision=revision, output=model_dir)
 
 
