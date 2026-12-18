@@ -4,11 +4,27 @@ import os
 from pathlib import Path
 import shutil
 
-import gradio as gr
-import uvicorn
+os.environ["GRADIO_SSR_MODE"] = "false"
+os.environ.setdefault("ORT_DISABLE_TELEMETRY", "1")
+os.environ.setdefault("TOKENIZERS_PARALLELISM", "false")
+os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
 
-from backend.app import create_app
-from scripts.prepare_model import prepare_model
+import gradio as gr  # noqa: E402
+import uvicorn  # noqa: E402
+
+from backend.app import create_app  # noqa: E402
+from scripts.prepare_model import prepare_model  # noqa: E402
+
+try:
+    import spaces  # noqa: E402
+except ImportError:
+
+    class _SpacesStub:
+        @staticmethod
+        def GPU(**_kwargs):
+            return lambda fn: fn
+
+    spaces = _SpacesStub()
 
 DEFAULT_MODEL_REVISION = "faf4aa4225822f3bc6376869cb1164e8e3feedd0"
 
@@ -24,34 +40,34 @@ def ensure_model_bundle() -> None:
     prepare_model(revision=revision, output=model_dir)
 
 
-def build_app():
-    """Configure runtime defaults, prepare the embedding model, and mount Gradio on FastAPI."""
-    os.environ.setdefault("ORT_DISABLE_TELEMETRY", "1")
-    os.environ.setdefault("TOKENIZERS_PARALLELISM", "false")
-    os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
-
-    ensure_model_bundle()
-    api = create_app()
-
-    with gr.Blocks(title="RecruitBD-AI API") as demo:
-        gr.Markdown(
-            """
-            # RecruitBD-AI API
-
-            FastAPI backend for bilingual EN/BN CV parsing and Bangladesh job matching.
-
-            - **Health**: `GET /health`
-            - **Readiness**: `GET /readyz`
-            - **API Docs**: `GET /docs`
-            - **Parse CV**: `POST /parse-cv`
-            - **Match Jobs**: `POST /match-jobs`
-            """
-        )
-
-    return gr.mount_gradio_app(api, demo, path="/")
+@spaces.GPU(duration=15)
+def _zerogpu_health() -> str:
+    return "ok"
 
 
-app = build_app()
+with gr.Blocks(title="RecruitBD-AI API") as demo:
+    gr.Markdown(
+        """
+        # RecruitBD-AI API
+
+        FastAPI backend for bilingual EN/BN CV parsing and Bangladesh job matching.
+
+        - **Health**: `GET /health`
+        - **Readiness**: `GET /readyz`
+        - **API Docs**: `GET /docs`
+        - **Parse CV**: `POST /parse-cv`
+        - **Match Jobs**: `POST /match-jobs`
+        """
+    )
+    _hook_btn = gr.Button("_", visible=False)
+    _hook_out = gr.Textbox(visible=False)
+    _hook_btn.click(fn=_zerogpu_health, outputs=_hook_out)
+
+# Prevent Gradio's Space wrapper from launching a second server on port 7860.
+demo.launch = lambda *_args, **_kwargs: None
+
+ensure_model_bundle()
+app = gr.mount_gradio_app(create_app(), demo, path="/")
 
 
 if __name__ == "__main__":
