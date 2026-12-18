@@ -17,24 +17,25 @@ RecruitBD-AI parses CVs (PDF, DOCX, scanned PDFs, and images) and ranks active B
 
 ## Backend Setup
 
-Run from the repository root with Python 3.13 and `uv`:
+Run from the repository root with Python 3.13 and `uv`. Runs fully offline by default (`CV_PARSER_PROVIDER=local`, `ADVISOR_PROVIDER=local`) with zero API keys required:
 
 ```bash
 uv sync --locked --group dev --group index
-uv run --locked ruff check .
-uv run --locked ruff format --check .
-uv run --locked --group dev --group index pytest -q
+uv run --locked --group index python -m scripts.setup_local
+uv run --locked recruitbd-ai
 ```
 
-Copy `.env.example` to `.env`, set `GOOGLE_API_KEY`, prepare the pinned model, and build/activate a local snapshot:
+`scripts.setup_local` copies `.env.example` to `.env` (if missing), prepares the pinned embedding model, scrapes 200 active jobs, and builds/activates a local snapshot. Pass `--skip-scrape` to reuse an existing `backend/data/jobs.csv`, or `--reload` on `recruitbd-ai` for development auto-reload.
+
+Validation:
 
 ```bash
-uv run --locked --group index python -m scripts.prepare_model --revision faf4aa4225822f3bc6376869cb1164e8e3feedd0 --output backend/models/embedding
-uv run --locked --group index python -m backend.scraper --output backend/data/jobs.csv --limit 200
-uv run --locked python -m backend.indexer --csv backend/data/jobs.csv --model-dir backend/models/embedding --output backend/index/snapshots/local-v2 --archive work/local-v2.zip --build-id local-v2
-printf %s local-v2 > backend/index/current.txt
-uv run --locked recruitbd-ai --host 127.0.0.1 --port 8000
+uv run --locked ruff check . && uv run --locked ruff format --check . && uv run --locked --group dev --group index pytest -q
 ```
+
+Optional:
+- **Offline scanned-CV OCR**: `uv sync --locked --group ocr`
+- **Cloud Gemini escalation / advisor**: set `CV_PARSER_PROVIDER=hybrid`, `ADVISOR_PROVIDER=gemini`, and `GOOGLE_API_KEY` in `.env`
 
 See [docs/backend/IMPLEMENTATION.md](docs/backend/IMPLEMENTATION.md) for deployment & nightly snapshot details, [docs/ml/MODEL_CARD.md](docs/ml/MODEL_CARD.md) for ML training/evaluation workflows, and [backend/migrations/001_initial.sql](backend/migrations/001_initial.sql) for the optional Supabase Postgres + RLS schema.
 

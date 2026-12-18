@@ -1,6 +1,6 @@
-# Backend rewrite
+# Backend architecture
 
-The `rewrite` branch implements the reviewed backend directly in `backend/*.py` (with static Bangladesh taxonomies under `backend/data/taxonomy/`). Each file contains the implementation; there is no forwarding layer or `src` package. Maintenance commands live in `scripts/` and active tests in `tests/`. Superseded backend files have been removed. The root `pyproject.toml` and `uv.lock` are authoritative. Run commands from the repository root. The `frontend/` application integrates with the v2 API contract and can regenerate wire types from `docs/backend/openapi.json` via `bun run api:types`.
+The backend implementation lives directly in `backend/*.py` (with static Bangladesh taxonomies under `backend/data/taxonomy/`). Maintenance commands live in `scripts/` and active tests in `tests/`. The root `pyproject.toml` and `uv.lock` are authoritative; run commands from the repository root. The `frontend/` application integrates with the v2 API contract and can regenerate wire types from `docs/backend/openapi.json` via `bun run api:types`.
 
 ```text
 backend/
@@ -21,6 +21,7 @@ backend/
   limits.py           # streaming, rate and concurrency limits
   main.py             # command-line server launcher
 scripts/
+  setup_local.py
   prepare_model.py
   publish_pointer.py
   check_publication.py
@@ -32,50 +33,40 @@ tests/
 
 ## Local setup
 
-Use Python 3.13 and uv 0.12.22. Install development/indexing dependencies only on your development machine or in CI:
+Use Python 3.13 and `uv` (0.12.22). By default, RecruitBD-AI runs fully offline with zero API keys (`CV_PARSER_PROVIDER=local`, `ADVISOR_PROVIDER=local`):
 
 ```bash
-uv sync --locked --group index
-uv run --locked --group index pytest -q
-uv run --locked ruff check .
-uv run --locked ruff format --check .
+uv sync --locked --group dev --group index
+uv run --locked --group index python -m scripts.setup_local
+uv run --locked recruitbd-ai --reload
 ```
 
-Copy `.env.example` to the repository-root `.env`. By default, RecruitBD-AI runs fully offline with zero API keys (`CV_PARSER_PROVIDER=local` and `ADVISOR_PROVIDER=local`). To enable optional cloud escalation or LLM-generated advice, set `CV_PARSER_PROVIDER=hybrid` (or `gemini`) and `ADVISOR_PROVIDER=gemini` with `GOOGLE_API_KEY` and a supported `GEMINI_MODEL` for your account. For offline OCR on scanned PDFs/images, install the optional OCR group (`uv sync --locked --group ocr`). The example file contains placeholders. The previous `backend/.env` is preserved but is not automatically loaded by the root command. Never put the key in the frontend or commit it. Pydantic Settings rejects unknown keys in the dedicated backend environment file; use `CV_PARSER_PROVIDER` for new configuration (`PARSER_PROVIDER` remains accepted).
+`scripts.setup_local` creates `.env` from `.env.example` (if missing), prepares the pinned embedding model, scrapes 200 active jobs, and builds/activates a verified snapshot. Useful options:
+- `--skip-scrape`: reuse an existing `backend/data/jobs.csv` without hitting the network.
+- `--limit 0`: scrape all active jobs instead of the 200-job smoke limit.
+- `--force-model`: re-prepare `backend/models/embedding`.
+- Offline OCR for scanned PDFs/images: `uv sync --locked --group ocr`.
+- Optional cloud escalation / advisor: set `CV_PARSER_PROVIDER=hybrid` (or `gemini`), `ADVISOR_PROVIDER=gemini`, and `GOOGLE_API_KEY` (plus a supported `GEMINI_MODEL`) in the root `.env`. Pydantic Settings rejects unknown keys in `.env`; `CV_PARSER_PROVIDER` is preferred (`PARSER_PROVIDER` remains accepted). Never put API keys in the frontend or commit `.env`.
 
-Prepare the pinned embedding model once:
+Validation:
+
+```bash
+uv run --locked ruff check .
+uv run --locked ruff format --check .
+uv run --locked --group dev --group index pytest -q
+```
+
+### Manual setup (advanced / CI)
+
+To run each bootstrap stage manually (for CI or custom snapshot builds, using a fresh snapshot directory/build ID each run):
 
 ```bash
 uv run --locked --group index python -m scripts.prepare_model --revision faf4aa4225822f3bc6376869cb1164e8e3feedd0 --output backend/models/embedding
-```
-
-Model preparation refuses to overwrite an existing directory. A model/recipe/runtime-version change requires a new bundle and compatible job snapshot. The serving process does not download a model or build the corpus index at startup.
-
-Build a local snapshot from the existing CSV, using a new output directory/build ID on every run:
-
-```bash
+uv run --locked --group index python -m backend.scraper --output backend/data/jobs.csv --limit 200
 uv run --locked python -m backend.indexer --csv backend/data/jobs.csv --model-dir backend/models/embedding --output backend/index/snapshots/first-local --archive work/first-local.zip --build-id first-local
 ```
 
-Activate it in PowerShell:
-
-```powershell
-[IO.File]::WriteAllText((Join-Path (Get-Location) 'backend/index/current.txt'), 'first-local')
-```
-
-Or on Linux/macOS:
-
-```bash
-printf %s first-local > backend/index/current.txt
-```
-
-Build and activate a compatible snapshot before serving matches. Start the API:
-
-```bash
-uv run --locked recruitbd-ai --host 127.0.0.1 --port 8000
-```
-
-`uv run --locked python -m backend.main` also launches the new API. For development reload, add `--reload`. Production uses one worker, two ONNX intra-op threads and one tokenizer. Missing model/index/provider configuration is visible through health responses; it does not trigger index building or local Ollama startup.
+Activate the snapshot manually (`printf %s first-local > backend/index/current.txt` on Linux/macOS, or `[IO.File]::WriteAllText((Join-Path (Get-Location) 'backend/index/current.txt'), 'first-local')` in PowerShell), then start the server with `uv run --locked recruitbd-ai --host 127.0.0.1 --port 8000` (or `uv run --locked python -m backend.main`). Production uses one worker, two ONNX intra-op threads, and one tokenizer. Missing model/index/provider configuration is reported via `/health` and `/readyz`.
 
 ## API contract
 
