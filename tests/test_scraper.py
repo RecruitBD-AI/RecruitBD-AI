@@ -16,6 +16,7 @@ def disable_real_waits(monkeypatch):
 def test_rate_limit_extends_wait_for_all_workers(monkeypatch):
     clock = 0.0
     starts = []
+    monkeypatch.setattr(scraper, "REQUEST_INTERVAL", 1.5)
     pacer = scraper.RequestPacer()
     request = httpx.Request("GET", "https://example.test")
 
@@ -32,11 +33,31 @@ def test_rate_limit_extends_wait_for_all_workers(monkeypatch):
     async def run():
         await asyncio.gather(worker(), worker(), worker())
 
-    monkeypatch.setattr(scraper, "REQUEST_INTERVAL", 1.5)
     monkeypatch.setattr(scraper, "monotonic", lambda: clock)
     monkeypatch.setattr(scraper.asyncio, "sleep", sleep)
     asyncio.run(run())
-    assert starts == [0, 120, 121.5]
+    assert starts == [0, 120, 123]
+
+
+def test_pacer_slows_once_per_cooldown_and_recovers_gradually(monkeypatch):
+    monkeypatch.setattr(scraper, "REQUEST_INTERVAL", 0.4)
+    monkeypatch.setattr(scraper, "monotonic", lambda: 100)
+    pacer = scraper.RequestPacer()
+
+    async def run():
+        for _ in range(3):
+            await pacer.after_response(httpx.Response(429, headers={"Retry-After": "20"}))
+        assert pacer.interval == 0.8
+        assert pacer.next_request == 120
+        monkeypatch.setattr(scraper, "monotonic", lambda: 121)
+        for _ in range(scraper.RECOVERY_RESPONSES):
+            await pacer.after_response(httpx.Response(200))
+        assert 0.4 < pacer.interval < 0.8
+        for _ in range(scraper.RECOVERY_RESPONSES * 10):
+            await pacer.after_response(httpx.Response(200))
+        assert pacer.interval == 0.4
+
+    asyncio.run(run())
 
 
 def test_retry_after_http_date_and_missing_header(monkeypatch):
@@ -187,13 +208,44 @@ def test_scrape_checkpoints_after_outage_and_resumes_missing_rows(tmp_path, monk
     assert set(scraper._load_existing_rows(output)) == {"0", "1", "2", "3"}
 
 
+def test_incremental_scrape_refreshes_changes_and_prunes_removed_jobs(tmp_path, monkeypatch):
+    output = tmp_path / "jobs.csv"
+    items = [{"Jobid": 1, "jobTitle": "A"}, {"Jobid": 2}, {"Jobid": 3}]
+    calls = []
+
+    def handler(request):
+        if request.url.path.endswith("GetJobSearch"):
+            return httpx.Response(200, json={"statuscode": "1", "common": {"totalpages": 1}, "data": items})
+        job_id = request.url.params["jobID"]
+        calls.append(job_id)
+        return httpx.Response(200, json={"statuscode": "0", "data": [{"JobId": job_id}]})
+
+    client = httpx.AsyncClient
+    monkeypatch.setattr(scraper.httpx, "AsyncClient", lambda **kw: client(transport=httpx.MockTransport(handler), **kw))
+    monkeypatch.setattr(scraper, "time", lambda: 100)
+    asyncio.run(scrape(output))
+    calls.clear()
+    items[0]["jobTitle"] = "B"
+    items[1]["logoUrl"] = "new.png"
+    items[2] = {"Jobid": 4}
+    asyncio.run(scrape(output))
+    assert sorted(calls) == ["1", "4"]
+    assert set(scraper._load_existing_rows(output)) == {"1", "2", "4"}
+    calls.clear()
+    monkeypatch.setattr(scraper, "time", lambda: 100 + 7 * 86400)
+    asyncio.run(scrape(output))
+    assert sorted(calls) == ["1", "2", "4"]
+
+
 def test_scrape_reuses_existing_csv_and_raises_when_all_fail(tmp_path, monkeypatch):
     output = tmp_path / "jobs.csv"
     cached_row = {field: "" for field in EXPECTED_FIELDS}
     cached_row["job_id"] = "101"
     cached_row["job_title"] = "Cached Role"
+    cached_row["listing_hash"] = scraper.listing_hash({"Jobid": 101})
+    cached_row["fetched_at"] = str(int(scraper.time()))
     with output.open("w", encoding="utf-8", newline="") as f:
-        writer = csv.DictWriter(f, fieldnames=list(EXPECTED_FIELDS))
+        writer = csv.DictWriter(f, fieldnames=EXPECTED_FIELDS + scraper.CACHE_FIELDS)
         writer.writeheader()
         writer.writerow(cached_row)
 

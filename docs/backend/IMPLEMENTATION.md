@@ -107,7 +107,9 @@ The exported schema is [openapi.json](openapi.json). Run `cd frontend && bun run
 - `MODEL_REVISION=faf4aa4225822f3bc6376869cb1164e8e3feedd0`.
 - `MINIMUM_INDEX_JOBS` to a reviewed positive active-job floor. It deliberately fails publication when unset.
 
-The v2 workflow retains the existing midnight UTC schedule (06:00 Asia/Dhaka); change its cron to `0 18 * * *` if Bangladesh midnight is intended. The original workflow has been removed, leaving a single active publisher. Schedules start on the default branch after merging; validate a manual v2 publication before merging or deploying. No GitHub workflow was executed by this implementation task.
+The workflow runs at midnight UTC (06:00 Asia/Dhaka). Each run checks the current listing pages and restores `backend/data/jobs.csv` from the latest `recruitbd-details-v1-` Actions cache. New or changed listings trigger detail requests. Unchanged entries refresh every 3–7 days to catch detail-only edits. Removed listings drop out immediately. A cache miss triggers a full scrape. The scraper checkpoints every 250 new rows and shares a cooldown across workers on HTTP 429.
+
+The build job retains the validated archive and pointer as a workflow artifact for two days. If only publication fails, use **Re-run failed jobs** within that window. The publish job verifies the archive, checks an existing release for identical content and skips older snapshots when a newer pointer is live. Only this job needs repository write access.
 
 Set `SNAPSHOT_POINTER_URL` to your controlled public pointer and include each download/redirect host in `SNAPSHOT_ALLOWED_HOSTS`. Runtime polls hourly, bounds downloads and archive extraction, validates hashes/model compatibility and atomically activates the snapshot. Bad downloads preserve the previous snapshot. Existing readers finish with their original mapping. A retained identical build can be reused for rollback or an activation retry; conflicting contents under the same ID are rejected. Private GitHub releases require a separate authenticated storage adapter.
 

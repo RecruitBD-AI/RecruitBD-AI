@@ -4,6 +4,8 @@ import argparse
 import asyncio
 import csv
 from email.utils import parsedate_to_datetime
+import hashlib
+import json
 from pathlib import Path
 from time import monotonic, time
 
@@ -15,7 +17,9 @@ LIST_URL = "https://gateway.bdjobs.com/recruitment-account-test/api/JobSearch/Ge
 DETAIL_URL = "https://gateway.bdjobs.com/ActtivejobsTest/api/JobSubsystem/jobDetails"
 DETAIL_CONCURRENCY = 6
 MAX_CONSECUTIVE_ERRORS = 64
-REQUEST_INTERVAL = 1.5
+REQUEST_INTERVAL = 0.4
+MAX_INTERVAL = 4.0
+RECOVERY_RESPONSES = 100
 LIST_BATCH_SIZE = 8
 
 FIELD_MAPPINGS = {
@@ -35,6 +39,27 @@ FIELD_MAPPINGS = {
     "salary_max": "JobSalaryMaxSalary",
 }
 EXPECTED_FIELDS = tuple(sorted(FIELD_MAPPINGS))
+CACHE_FIELDS = ("listing_hash", "fetched_at")
+
+
+def listing_hash(item: dict) -> str:
+    # Ignore display placement, logos and relative countdowns.
+    content = {k: v for k, v in item.items() if k not in {"AdType", "standout", "logo", "logoUrl", "deadline"}}
+    if not item.get("deadlineDB"):
+        content["deadline"] = item.get("deadline")
+    return hashlib.sha256(json.dumps(content, sort_keys=True).encode()).hexdigest()
+
+
+def reusable(row: dict, fingerprint: str, now: int) -> bool:
+    if row.get("listing_hash") != fingerprint:
+        return False
+    try:
+        age = now - int(row["fetched_at"])
+    except (KeyError, TypeError, ValueError):
+        return False
+    # Spread detail-only refreshes across the week, even after a cold start.
+    lifetime = (3 + int(fingerprint[:8], 16) % 5) * 86400
+    return 0 <= age < lifetime
 
 
 def clean(value) -> str:
@@ -66,19 +91,32 @@ class RequestPacer:
     def __init__(self):
         self.lock = asyncio.Lock()
         self.next_request = 0.0
+        self.interval = REQUEST_INTERVAL
+        self.successes = 0
+        self.cooldown_until = 0.0
 
     async def before_request(self, request: httpx.Request) -> None:
         async with self.lock:
             # An in-flight request can extend the cooldown while we sleep.
             while (delay := self.next_request - monotonic()) > 0:
                 await asyncio.sleep(delay)
-            self.next_request = monotonic() + REQUEST_INTERVAL
+            self.next_request = monotonic() + self.interval
 
     async def after_response(self, response: httpx.Response) -> None:
+        now = monotonic()
         if response.status_code == 429:
             delay = _retry_delay(0, response)
-            self.next_request = max(self.next_request, monotonic() + delay)
-            print(f"Rate limited; pausing all requests for {delay:.0f}s", flush=True)
+            if now >= self.cooldown_until:
+                self.interval = min(MAX_INTERVAL, self.interval * 2)
+            self.successes = 0
+            self.cooldown_until = max(self.cooldown_until, now + delay, now + self.interval)
+            self.next_request = max(self.next_request, self.cooldown_until)
+            print(f"Rate limited; cooldown {delay:.0f}s, request interval {self.interval:.2f}s", flush=True)
+        elif response.is_success and now >= self.cooldown_until and self.interval > REQUEST_INTERVAL:
+            self.successes += 1
+            if self.successes >= RECOVERY_RESPONSES:
+                self.interval = max(REQUEST_INTERVAL, self.interval * 0.9)
+                self.successes = 0
 
 
 async def fetch(client: httpx.AsyncClient, url: str, params: dict) -> dict:
@@ -109,8 +147,11 @@ def _load_existing_rows(output: Path) -> dict[str, dict]:
             reader = csv.DictReader(f)
             if not reader.fieldnames or not set(EXPECTED_FIELDS).issubset(reader.fieldnames):
                 return {}
+            fields = EXPECTED_FIELDS + CACHE_FIELDS
             return {
-                row["job_id"]: {field: row[field] for field in EXPECTED_FIELDS} for row in reader if row.get("job_id")
+                row["job_id"]: {field: row.get(field, "") for field in fields}
+                for row in reader
+                if row.get("job_id") and all(row.get(field) is not None for field in EXPECTED_FIELDS)
             }
     except (OSError, csv.Error, KeyError, ValueError):
         return {}
@@ -120,7 +161,7 @@ def _write_rows_atomic(output: Path, rows: list[dict]) -> None:
     output.parent.mkdir(parents=True, exist_ok=True)
     temporary = output.with_suffix(".tmp")
     with temporary.open("w", encoding="utf-8", newline="") as f:
-        writer = csv.DictWriter(f, fieldnames=list(EXPECTED_FIELDS))
+        writer = csv.DictWriter(f, fieldnames=EXPECTED_FIELDS + CACHE_FIELDS)
         writer.writeheader()
         writer.writerows(sorted(rows, key=lambda r: r["job_id"]))
     temporary.replace(output)
@@ -143,7 +184,7 @@ async def scrape(output: Path, limit: int | None = None) -> None:
         pages = int(initial["common"]["totalpages"])
         if not 1 <= pages <= 1000:
             raise ValueError("Unexpected listing page count")
-        ids = set()
+        listings = {}
         early_access_skipped = 0
 
         def collect(page):
@@ -154,13 +195,13 @@ async def scrape(output: Path, limit: int | None = None) -> None:
                 if item.get("isEarlyAccess"):
                     early_access_skipped += 1
                     continue
-                ids.add(str(item["Jobid"]))
+                listings[str(item["Jobid"])] = listing_hash(item)
 
         collect(initial)
         max_pages = min(pages, max(1, (limit // 40) + 1)) if limit else pages
         if max_pages > 1:
             listing_progress = ProgressReporter("Listing pages", max_pages)
-            listing_progress.update(1, f"{len(ids)} job IDs")
+            listing_progress.update(1, f"{len(listings)} job IDs")
             for start in range(2, max_pages + 1, LIST_BATCH_SIZE):
                 batch_end = min(start + LIST_BATCH_SIZE - 1, max_pages)
                 responses = await asyncio.gather(
@@ -171,17 +212,24 @@ async def scrape(output: Path, limit: int | None = None) -> None:
                 )
                 for response in responses:
                     collect(response)
-                listing_progress.update(batch_end, f"{len(ids)} job IDs")
-                if limit and len(ids) >= limit:
+                listing_progress.update(batch_end, f"{len(listings)} job IDs")
+                if limit and len(listings) >= limit:
                     break
             listing_progress.finish()
-        if not ids or len(ids) > 20_000:
+        if not listings or len(listings) > 20_000:
             raise ValueError("Unexpected job ID count")
-        selected = sorted(ids)[:limit] if limit else sorted(ids)
+        selected = sorted(listings)[:limit] if limit else sorted(listings)
         existing = _load_existing_rows(output)
-        rows = [existing[jid] for jid in selected if jid in existing]
+        now = int(time())
+        rows = []
+        to_fetch = []
+        for jid in selected:
+            row = existing.get(jid)
+            if row and reusable(row, listings[jid], now):
+                rows.append(row)
+            else:
+                to_fetch.append(jid)
         reused = len(rows)
-        to_fetch = [jid for jid in selected if jid not in existing]
         notes = []
         if early_access_skipped:
             notes.append(f"skipped {early_access_skipped} early-access")
@@ -208,10 +256,14 @@ async def scrape(output: Path, limit: int | None = None) -> None:
                         if str(response.get("statuscode")) != "0" or not response.get("data"):
                             skipped += 1
                         else:
-                            rows.append(adapt(response["data"][0]))
+                            row = adapt(response["data"][0])
+                            if row["job_id"] != job_id:
+                                raise ValueError("Detail ID differs from listing")
+                            row.update(listing_hash=listings[job_id], fetched_at=str(int(time())))
+                            rows.append(row)
                             new_rows += 1
-                            if new_rows % 500 == 0:
-                                _write_rows_atomic(output, list(rows))
+                            if new_rows % 250 == 0:
+                                _write_rows_atomic(output, rows)
                     except httpx.HTTPStatusError as exc:
                         if exc.response.status_code in (404, 410):
                             skipped += 1
