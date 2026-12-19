@@ -188,3 +188,7 @@ Adding typography and column transitions improved synthetic heading F1 but reduc
 ## 10. Entry ownership
 
 The [entry ownership pilot](DOCUMENT_CONTEXT.md#entry-ownership-pilot) trained a pointer to each continuation's source entry. Synthetic ownership accuracy reached 95.97%. Across the same two private diagnostics the pointer recovered 58/90 continuation links versus 63/90 for the text control with nearest-start attachment. Retain the control and keep the experimental model out of serving.
+
+## 11. Confidence under distribution shift
+
+The frozen contextual head labeled 10,649/10,695 section lines correctly on new views from the original generator, versus 2,894/5,066 on separately written templates. Fitting a temperature on the original generator increased high-confidence section errors on two known private documents from 37 to 54. At equal review volume, ranking by agreement with two other heads left 39 errors. Keep the current production scoring and collect independent human annotations before selecting a threshold. See [calibration results and annotation protocol](CALIBRATION.md).

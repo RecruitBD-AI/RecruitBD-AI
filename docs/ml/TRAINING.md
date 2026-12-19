@@ -6,6 +6,8 @@ See [Parser V3](PARSER_V3.md) for the subsequent extraction and validation chang
 
 The [document context pilot](DOCUMENT_CONTEXT.md) covers V3.2 data generation, the CUDA comparison, training-only augmentation and private transfer measurements. These experimental heads are separate from the production bundle.
 
+Use the [calibration and annotation protocol](CALIBRATION.md) to compare the frozen heads on unfamiliar templates or validate paired local annotations. The challenge generator is evaluation-only.
+
 | Model | Purpose | Trained locally? | Output (gitignored) |
 |---|---|---|---|
 | Dual-head CV parser | Line roles + BIO entity spans for CVs | Yes, GPU or Colab | `backend/models/parser/` |
