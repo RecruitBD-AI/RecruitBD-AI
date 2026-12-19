@@ -52,6 +52,46 @@ def test_two_column_pdf_reading_order_recovery():
     assert lines.index("Skills") < lines.index("Education") < lines.index("Experience")
 
 
+def test_single_column_pdf_keeps_long_lines_in_reading_order():
+    class FakePage:
+        width = 600
+        height = 800
+
+        def extract_words(self, **_kwargs):
+            return [
+                {"text": f"{row}:{x}", "x0": x, "x1": x + 27, "top": 180 + row * 20}
+                for row in range(4)
+                for x in range(30, 540, 30)
+            ]
+
+    lines = extract_pdf_page_layout_text(FakePage()).splitlines()
+    assert len(lines) == 4
+    assert lines[0].endswith("0:510")
+
+
+def test_project_wrapped_bullets_and_standalone_titles():
+    text = (
+        "Candidate Example\nProjects\n"
+        "Chat - Web Application\n"
+        "• Built tools for\nadmin provider management.\n"
+        "• Added Swagger\ndocumentation.\n"
+        "Ride Pool\n"
+        "• Tested concurrent requests for\nthe last seat.\n"
+        "• Repository: rides\n"
+        "Hospital - Healthcare Web Application\n"
+        "• Separated business logic and\ndata access layers.\n"
+    )
+    cv, _ = RuleBasedCVParser().parse_with_confidence(text)
+    assert [entry.title for entry in cv.experience] == [
+        "Chat - Web Application",
+        "Ride Pool",
+        "Hospital - Healthcare Web Application",
+    ]
+    assert cv.experience[0].description == "Built tools for admin provider management. Added Swagger documentation."
+    assert cv.experience[1].description == "Tested concurrent requests for the last seat."
+    assert cv.experience[2].description == "Separated business logic and data access layers."
+
+
 def test_rule_based_parser_english_bangla_and_prompt_injection():
     parser = RuleBasedCVParser()
 

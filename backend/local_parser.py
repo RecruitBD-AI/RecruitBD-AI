@@ -312,7 +312,14 @@ def _parse_experience_lines(lines: list[str], section: str) -> list[Experience]:
                 and (
                     current is None
                     or (len(line) <= 95 and any(sep in line for sep in (" - ", " – ", " — ", " | ")))
-                    or (len(line) <= 75 and bool(current["desc_parts"]))
+                    # A short line alone may just finish a wrapped bullet.
+                    or (
+                        len(line) <= 75
+                        and current["desc_parts"]
+                        and current["desc_parts"][-1].endswith((".", "!", "?", "।"))
+                        and not line.endswith((".", ",", ";", "!", "?", "।"))
+                        and not line[0].islower()
+                    )
                 )
             )
         )

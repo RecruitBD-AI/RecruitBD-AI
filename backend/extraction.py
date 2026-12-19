@@ -100,15 +100,16 @@ def extract_pdf_page_layout_text(page) -> str:
     gutter_candidates = [page_width * ratio for ratio in (0.35, 0.40, 0.45, 0.50, 0.55, 0.60)]
     best_gutter = None
     best_score = 0
+    page_height = float(getattr(page, "height", 800.0) or 800.0)
+    banner_cutoff = page_height * 0.18
+    body = [w for w in words if float(w["top"]) > banner_cutoff]
     for gx in gutter_candidates:
-        crossing = [w for w in words if float(w["x0"]) < gx - 4 and float(w["x1"]) > gx + 4]
-        left = [w for w in words if float(w["x1"]) <= gx + 4]
-        right = [w for w in words if float(w["x0"]) >= gx - 4]
-        # Allow a full-width name/header banner at the very top (top < 18% of page height).
-        page_height = float(getattr(page, "height", 800.0) or 800.0)
-        body_crossing = [w for w in crossing if float(w["top"]) > page_height * 0.18]
-        if len(body_crossing) <= max(2, int(len(words) * 0.04)) and len(left) >= 6 and len(right) >= 6:
-            score = min(len(left), len(right))
+        # A gutter needs whitespace on both sides, even between short words.
+        left = sum(float(w["x1"]) <= gx - 4 for w in body)
+        right = sum(float(w["x0"]) >= gx + 4 for w in body)
+        overlap = len(body) - left - right
+        if overlap <= max(1, int(len(body) * 0.01)) and left >= 6 and right >= 6:
+            score = min(left, right)
             if score > best_score:
                 best_score = score
                 best_gutter = gx
@@ -116,10 +117,7 @@ def extract_pdf_page_layout_text(page) -> str:
     if best_gutter is None:
         return "\n".join(_group_words_into_lines(words))
 
-    page_height = float(getattr(page, "height", 800.0) or 800.0)
-    banner_cutoff = page_height * 0.18
     banner = [w for w in words if float(w["top"]) <= banner_cutoff]
-    body = [w for w in words if float(w["top"]) > banner_cutoff]
     left_col = [w for w in body if (float(w["x0"]) + float(w["x1"])) / 2 < best_gutter]
     right_col = [w for w in body if (float(w["x0"]) + float(w["x1"])) / 2 >= best_gutter]
     lines = _group_words_into_lines(banner) + _group_words_into_lines(left_col) + _group_words_into_lines(right_col)
