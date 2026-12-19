@@ -8,7 +8,9 @@ import argparse
 import importlib.util
 import json
 from pathlib import Path
+import re
 import zipfile
+from statistics import median
 
 IMAGE_MIMES = {
     "png": "image/png",
@@ -63,38 +65,108 @@ def inspect_document(path: Path, extension: str) -> None:
         raise DocumentError("Only PDF, DOCX, PNG, JPG, and WebP files are supported.")
 
 
-def _group_words_into_lines(words: list[dict], y_tolerance: float = 3.0) -> list[str]:
+def _group_words_with_layout(words: list[dict], y_tolerance: float = 3.0) -> list[dict]:
+    """Group words while retaining coordinates for adaptive candidate scoring."""
     if not words:
         return []
-    ordered = sorted(words, key=lambda w: (round(float(w["top"]) / y_tolerance), float(w["x0"])))
-    lines: list[list[dict]] = []
+    ordered = sorted(words, key=lambda w: (float(w["top"]), float(w["x0"])))
+    groups: list[list[dict]] = []
     for word in ordered:
-        top = float(word["top"])
-        if not lines or abs(top - float(lines[-1][0]["top"])) > y_tolerance:
-            lines.append([word])
+        if not groups or abs(float(word["top"]) - float(groups[-1][0]["top"])) > y_tolerance:
+            groups.append([word])
         else:
-            lines[-1].append(word)
+            groups[-1].append(word)
     result = []
-    for group in lines:
+    for group in groups:
         group.sort(key=lambda w: float(w["x0"]))
-        line_text = " ".join(str(w.get("text", "")).strip() for w in group if str(w.get("text", "")).strip())
-        if line_text:
-            result.append(line_text)
+        text = " ".join(str(w.get("text", "")).strip() for w in group if str(w.get("text", "")).strip())
+        if text:
+            line = {
+                "text": text,
+                "top": min(float(w["top"]) for w in group),
+                "bottom": max(float(w.get("bottom", w["top"])) for w in group),
+                "words": len(group),
+                "x0": min(float(w["x0"]) for w in group),
+                "x1": max(float(w.get("x1", w["x0"])) for w in group),
+            }
+            chars = [c for w in group for c in w.get("chars", []) if c.get("size")]
+            if chars:
+                line["font_size"] = median(float(c["size"]) for c in chars)
+                line["bold"] = sum("bold" in c.get("fontname", "").lower() for c in chars) > len(chars) / 2
+            result.append(line)
     return result
 
 
-def extract_pdf_page_layout_text(page) -> str:
-    """Reconstruct natural reading order for 1-column and 2-column resume PDFs."""
-    try:
-        words = page.extract_words(keep_blank_chars=False, use_text_flow=False)
-    except Exception:
-        return page.extract_text() or ""
+def _score_layout_candidate(lines: list[dict]) -> float:
+    """Prefer natural word segmentation over both fragments and joined words."""
+    if not lines:
+        return float("-inf")
+    words = [word for line in lines for word in line["text"].split()]
     if not words:
-        return page.extract_text() or ""
+        return float("-inf")
+    fragments = sum(len(word) == 1 and word.isalpha() for word in words)
+    prose = [word for word in words if "@" not in word and "/" not in word]
+    joined = sum(max(0, len(word) - 18) for word in prose)
+    camel_joined = sum(len(re.findall(r"[a-z][A-Z]", word)) for word in prose)
+    # Reward recovery of spaced headings even for uppercase text without camel-case transitions.
+    headings = sum(line["text"].isupper() and 2 <= line["words"] <= 6 and len(line["text"]) <= 55 for line in lines)
+    coverage = sum(len(word) for word in words)
+    # A typical between-line gap is relative to the extracted glyph height, so
+    # documents rendered at different scales receive comparable scores.
+    gaps = [max(0.0, current["top"] - previous["bottom"]) for previous, current in zip(lines, lines[1:])]
+    heights = [max(1.0, line["bottom"] - line["top"]) for line in lines]
+    scale = sorted(heights)[len(heights) // 2]
+    normalized = [gap / scale for gap in gaps]
+    if normalized:
+        # Penalize irregular spacing without punishing intentional paragraph gaps.
+        ordered = sorted(normalized)
+        median = ordered[len(ordered) // 2]
+        dispersion = sum(min(abs(gap - median), 3.0) for gap in normalized) / len(normalized)
+    else:
+        dispersion = 0.0
+    return coverage + 2.0 * headings - 7.0 * fragments - 0.7 * joined - 4.0 * camel_joined - 0.35 * dispersion
 
+
+def _best_word_candidate(page) -> list[dict]:
+    """Choose one word segmentation before gutter detection."""
+    best_words: list[dict] = []
+    best_score = float("-inf")
+    for params in (
+        {"x_tolerance": 3.0},
+        {"x_tolerance": 2.0},
+        {"x_tolerance": 1.5},
+        {"x_tolerance": 1.0},
+        {"x_tolerance_ratio": 0.18},
+    ):
+        try:
+            extracted = page.extract_words(
+                keep_blank_chars=False,
+                use_text_flow=False,
+                return_chars=True,
+                **params,
+            )
+        except (TypeError, ValueError):
+            if best_words:
+                continue
+            return page.extract_words(keep_blank_chars=False, use_text_flow=False)
+        if extracted:
+            # Horizontal word tolerance never changes vertical line tolerance.
+            score = _score_layout_candidate(_group_words_with_layout(extracted, 3.0))
+            if score > best_score:
+                best_words, best_score = extracted, score
+    return best_words
+
+
+def extract_pdf_page_layout(page) -> list[dict]:
+    """Retain line coordinates and typography within the isolated extraction process."""
+    words = _best_word_candidate(page)
+    if not words:
+        return []
+
+    adaptive_lines = _group_words_with_layout(words, y_tolerance=3.0)
     page_width = float(getattr(page, "width", 0.0) or 0.0)
     if page_width <= 0 or len(words) < 12:
-        return "\n".join(_group_words_into_lines(words))
+        return adaptive_lines
 
     # Detect a clean two-column gutter near the center of the page (30%..65% width).
     gutter_candidates = [page_width * ratio for ratio in (0.35, 0.40, 0.45, 0.50, 0.55, 0.60)]
@@ -115,13 +187,43 @@ def extract_pdf_page_layout_text(page) -> str:
                 best_gutter = gx
 
     if best_gutter is None:
-        return "\n".join(_group_words_into_lines(words))
+        return adaptive_lines
 
     banner = [w for w in words if float(w["top"]) <= banner_cutoff]
     left_col = [w for w in body if (float(w["x0"]) + float(w["x1"])) / 2 < best_gutter]
     right_col = [w for w in body if (float(w["x0"]) + float(w["x1"])) / 2 >= best_gutter]
-    lines = _group_words_into_lines(banner) + _group_words_into_lines(left_col) + _group_words_into_lines(right_col)
-    return "\n".join(lines)
+    return [
+        {**line, "column": column}
+        for column, region in (("banner", banner), ("left", left_col), ("right", right_col))
+        for line in _group_words_with_layout(region)
+    ]
+
+
+def extract_pdf_page_layout_text(page) -> str:
+    """Reconstruct reading order, joining a split heading only when typography supports it."""
+    try:
+        lines = extract_pdf_page_layout(page)
+    except Exception:
+        return page.extract_text() or ""
+    if not lines:
+        return page.extract_text() or ""
+    output = []
+    for i, line in enumerate(lines):
+        text = line["text"]
+        if i and line.get("bold") and text.isupper():
+            previous = lines[i - 1]
+            if (
+                previous.get("bold")
+                and previous.get("column") == line.get("column")
+                and previous["text"].isupper()
+                and previous["text"].endswith((" AND", " &"))
+                and abs(line["x0"] - previous["x0"]) < 5
+                and line["top"] - previous["bottom"] < line["font_size"]
+            ):
+                output[-1] += " " + text
+                continue
+        output.append(text)
+    return "\n".join(output)
 
 
 def _run_local_ocr(path: Path, extension: str, max_pages: int, max_chars: int) -> str | None:

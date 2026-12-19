@@ -10,9 +10,12 @@ import statistics
 import time
 
 from backend.config import Settings
+from backend.extraction import extract_text
+from backend.limits import run_blocking
 from backend.normalization import skill_set
 from backend.providers import ProviderError, make_parser
 from backend.schemas import CV
+from eval.cv_field_metrics import score_fields
 
 
 def set_f1(predicted: set[str], expected: set[str]) -> tuple[float, float, float]:
@@ -27,7 +30,7 @@ def set_f1(predicted: set[str], expected: set[str]) -> tuple[float, float, float
     return round(precision, 4), round(recall, 4), round(f1, 4)
 
 
-def score_parsed_cv(predicted: CV, fixture: dict) -> dict:
+def score_parsed_cv(predicted: CV, fixture: dict, confidence: float | None = None) -> dict:
     expected_skills = skill_set(fixture.get("expected_skills", []))
     predicted_skills = skill_set(predicted.skills)
     for entry in predicted.experience:
@@ -50,7 +53,7 @@ def score_parsed_cv(predicted: CV, fixture: dict) -> dict:
         for e in expected
     )
     jobs = len(predicted.experience) - len(projects)
-    return {
+    result = {
         "name": fixture["name"],
         "language": fixture.get("language", "en"),
         "schema_valid": True,
@@ -69,10 +72,24 @@ def score_parsed_cv(predicted: CV, fixture: dict) -> dict:
         "project_tech_recall": tech_recall,
         "project_descriptions_ok": descriptions_ok,
     }
+    if "expected_fields" in fixture:
+        result["field_metrics"] = score_fields(predicted, fixture["expected_fields"], confidence)
+    return result
 
 
 async def evaluate_fixtures(fixtures_path: Path, settings: Settings) -> dict:
     fixtures = json.loads(fixtures_path.read_text(encoding="utf-8"))
+    has_private_pdfs = any(fixture.get("pdf_path") for fixture in fixtures)
+    if has_private_pdfs and settings.parser_provider != "local":
+        raise ValueError("Private PDF fixtures are local-only; run with --provider local.")
+    for fixture in fixtures:
+        if fixture.get("pdf_path"):
+            if Path(fixture["pdf_path"]).is_absolute():
+                raise ValueError("pdf_path must be relative to the fixture JSON file.")
+            pdf_path = (fixtures_path.parent / fixture["pdf_path"]).resolve()
+            if pdf_path.suffix.lower() != ".pdf":
+                raise ValueError(f"Private fixture input must be a PDF: {fixture['pdf_path']}")
+            fixture["raw_text"] = extract_text(pdf_path, pdf_path.suffix.lstrip(".").lower(), 20, 30_000)
     parser = make_parser(settings)
     results = []
     latencies_ms = []
@@ -80,10 +97,23 @@ async def evaluate_fixtures(fixtures_path: Path, settings: Settings) -> dict:
         for fixture in fixtures:
             start = time.perf_counter()
             try:
-                cv = await parser.parse(fixture["raw_text"])
+                confidence = None
+                assessment = None
+                confidence_engine = getattr(parser, "engine", None) if settings.parser_provider == "local" else None
+                if confidence_engine is not None:
+                    cv, assessment = await run_blocking(confidence_engine.parse_with_report, fixture["raw_text"])
+                    confidence = assessment.overall
+                else:
+                    cv = await parser.parse(fixture["raw_text"])
                 elapsed_ms = round((time.perf_counter() - start) * 1000, 2)
                 latencies_ms.append(elapsed_ms)
-                scored = score_parsed_cv(cv, fixture)
+                scored = score_parsed_cv(cv, fixture, confidence)
+                if assessment:
+                    scored["assessment"] = {
+                        "overall": confidence,
+                        "fields": assessment.fields,
+                        "issues": assessment.issues,
+                    }
                 scored["parse_ms"] = elapsed_ms
                 results.append(scored)
             except ProviderError as exc:
@@ -111,11 +141,18 @@ async def evaluate_fixtures(fixtures_path: Path, settings: Settings) -> dict:
             return None
         return round(statistics.mean(r.get(metric, 0) for r in project_cases), 4)
 
+    reliability = [
+        r["field_metrics"]["confidence_reliable"]
+        for r in results
+        if "confidence_reliable" in r.get("field_metrics", {})
+    ]
     return {
         "provider": settings.parser_provider,
         "parser_mode": getattr(parser, "mode", settings.parser_provider),
         "fixtures_count": len(results),
         "project_fixtures_count": len(project_cases),
+        "confidence_fixtures_count": len(reliability),
+        "confidence_threshold_agreement": round(statistics.mean(reliability), 4) if reliability else None,
         "exact_project_count_rate": round(sum(r.get("project_count_ok", False) for r in results) / total, 4),
         "mean_project_title_f1": project_mean("project_title_f1"),
         "project_description_pass_rate": project_mean("project_descriptions_ok"),

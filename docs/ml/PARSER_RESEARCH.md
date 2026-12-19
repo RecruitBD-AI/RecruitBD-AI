@@ -116,3 +116,67 @@ Append `--pdf <path>` once per authorized PDF to each comparison command. Withou
 | `backend/models/parser/parser_quantized.onnx` | `83da5fb68585888a4747e97951f3101aee7e147f381023f5b1efb285b80775f9` |
 | `work/xlmr_pilot/control_int8/parser_quantized.onnx` | `6ed57b011e7f97fe2253fd1b3fa3dcdc8e031b507ddebe336ac11b69f368258f` |
 | `work/xlmr_pilot/int8/parser_quantized.onnx` | `4b8a26645c798d2d615d65257e875229413c2503da4b9addc512767cebe1a71b` |
+
+## 5. Unseen two-page CV: frozen evaluation
+
+After `0695bcc`, a new English CV combining academic research, industry work and references was supplied for evaluation. It was outside the original five PDFs, training sets and probes. No model, rule, tokenizer or production extraction setting changed for this test. The source and personal details remain private. Keep this result separate from the earlier development checks.
+
+Before parsing, we counted entries by section: three professional entries (two industry/client engagements and one research job), four projects including one thesis, three education records and two certificates. These are section labels, not a claim that every engagement constitutes employment.
+
+`extract_text` followed by `parse_with_confidence` gave the same results below for `local-rules`, active MiniLM v2, matched MiniLM and XLM-R Base:
+
+| Check | Observed |
+|---|---|
+| Candidate contact | Correct name. A referee's email replaced the candidate email. The phone list mixed the candidate's number with two reference numbers. |
+| Professional entries | 0/3 recovered as non-project entries |
+| Projects | Four returned, but only 2/4 expected identifiers appeared in titles after whitespace and case normalization. The thesis split into multiple entries, including a sentence fragment. |
+| Project technology | All four returned entries had empty technology lists. |
+| Education | Three records, all missing the year; two institution fields contained a study stream. |
+| Certificates | 0/2 recovered |
+| Global skills | Reached the 100-item cap, including prose fragments and project names. |
+| Confidence | 0.90 for every configuration despite these failures |
+
+**Diagnostic after scoring:** `pdfplumber` with the default horizontal tolerance (3 points) yielded 324 whitespace-separated tokens using `_group_words_into_lines`. At 1.5 and 1 point it yielded 1,076. Three previously joined multi-word headings became readable. Replaying these lines through the section parser still selected a reference email and yielded only two projects. This diagnostic bypassed column detection and did not change serving defaults.
+
+**Interpretation:** identical counts concealed content errors. The contact parser prioritizes explicit inline fields anywhere in the document, including references. The professional heading is outside the current aliases, and a `Technologies:` line can switch the active section from projects to skills. Evaluate contact ownership, project identifiers, stack attribution, dates and section coverage alongside counts. Treat this document as a known failure case in future tuning and use a fresh holdout for subsequent generalization claims.
+
+## 6. V3.0–V3.1 reconstruction follow-up
+
+We kept the four configurations from §5 fixed, changed extraction, segmentation and validation, then rechecked all six supplied PDFs locally. This is a regression check on known examples. The previously unseen document now guides development. No new training or production encoder switch occurred.
+
+| Check on the sixth PDF | Frozen result | After reconstruction changes |
+|---|---|---|
+| Candidate contact | Referee email, three phone numbers | Candidate email and one candidate number |
+| Professional entries | 0/3 | 3/3 with correct start and end months or present status |
+| Expected project identifiers | 2/4 | 4/4 |
+| Nonempty project stacks | 0/4 | 4/4, containing 4, 7, 6 and 8 technologies in source order by project |
+| Education dates | 0/3 | 3/3, with institutions in the corresponding fields |
+| Certificates | 0/2 | 2/2 |
+| Global skills | 100, at the cap | 54–56 depending on the encoder |
+
+All 24 combinations passed the checks for project identifiers, presence of descriptions and technology lists, job counts and date presence, education field presence, header email occurrence and phone count. The sixth PDF also had specific checks for contact values, dates, institution keywords, stack sizes, certificate issuers and spoken languages. These checks do not establish complete field accuracy, and the first two PDFs have duplicate text.
+
+One production extraction subprocess run on the sixth PDF took 0.65 s, followed by 1.06 s for local MiniLM parsing. This single observation is not a latency benchmark. The [implementation notes](PARSER_V3.md) describe the public regression fixtures, privacy controls and remaining uncertainties.
+
+## 7. Seventh PDF: frozen V3.1 evaluation
+
+We evaluated a fresh English CV locally against the unchanged V3.1 working tree from §6. Extraction produced 1,493 whitespace-separated tokens. The source contains six projects, two professional roles and two degrees. No private material was added to fixtures or training data.
+
+| Configuration | Skills returned | Confidence | Flagged issues |
+|---|---:|---:|---|
+| Local rules | 100 | 0.45 | Skill limit reached |
+| Active MiniLM v2 | 91 | 1.00 | None |
+| Matched MiniLM | 91 | 1.00 | None |
+| XLM-R Base | 90 | 1.00 | None |
+
+All four recovered the name, email and international phone number. The rules missed the city; the encoders included it with a stray symbol. All six project identifiers and one description fragment per project matched after case and whitespace normalization. Every title retained link labels. Five projects passed a representative technology check; the sixth lost its single unlabeled technology.
+
+All four merged the internship into the first role's description. The surviving role lacked an employer and lost the start month. The second degree split across two records, with a month abbreviation in the institution field and the actual institution in a third record. The date pattern requires whitespace immediately after the month and misses abbreviations ending in periods.
+
+The skills section captured 53 lines, of which only the first nine belonged there. A publication heading with an inline legend and subsequent awards and leadership headings went unrecognized. Citation fragments appeared in all four skill lists. Only the rules reached the cap. The other three configurations would bypass hybrid review at the default 0.55 threshold: one dated role satisfies the employment check, two populated education dates mask the extra record, and the stack check counts explicit labels.
+
+Prioritize date punctuation, section boundaries, inline link removal and per-entry validation before another encoder comparison. Preserve this result as the pre-change baseline and use a fresh holdout after tuning.
+
+## 8. Document context and training diversity
+
+We generated 50,000 synthetic views of 25,000 profiles and compared four heads on frozen XLM-R representations. Varying field order and prose during training increased the contextual model's entry-start F1 from 0.7698 to 0.9878 on the same synthetic test split. On a separate diagnostic using the known seventh PDF, correctly assigned lines increased from 26 to 69 of 112, with eight false entry starts remaining. Keep V3.1 in production. The [experiment record](DOCUMENT_CONTEXT.md) includes reproduction steps, limitations and the decision criteria for future runs.

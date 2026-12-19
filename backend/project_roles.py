@@ -15,7 +15,7 @@ LINK = re.compile(
     re.I,
 )
 STACK = re.compile(
-    r"^(?:tech(?:nologies)?(?:\s+stack)?|stack|tools(?:\s*&\s*languages)?|built with|প্রযুক্তি)(?:\s+used)?\s*:\s*",
+    r"^(?:tech(?:nologies)?(?:\s+stack)?|stack|tools(?:\s*&\s*languages)?|research\s+tools|built with|প্রযুক্তি)(?:\s+used)?\s*:\s*",
     re.I,
 )
 SEPARATOR = re.compile(r"\s+[-–—|]\s+")

@@ -2,6 +2,10 @@
 
 The default `local-rules` parser uses a bundled project classifier and needs no local training. The optional encoder adds line classification and entity extraction. See [CV parser experiments](PARSER_RESEARCH.md) for the project classifier, matched MiniLM and XLM-R fine-tuning runs, padding benchmarks, reproduction commands and deployment decision.
 
+See [Parser V3](PARSER_V3.md) for the subsequent extraction and validation changes, private PDF evaluation and the criteria for the next training run.
+
+The [document context pilot](DOCUMENT_CONTEXT.md) covers V3.2 data generation, the CUDA comparison, training-only augmentation and private transfer measurements. These experimental heads are separate from the production bundle.
+
 | Model | Purpose | Trained locally? | Output (gitignored) |
 |---|---|---|---|
 | Dual-head CV parser | Line roles + BIO entity spans for CVs | Yes, GPU or Colab | `backend/models/parser/` |

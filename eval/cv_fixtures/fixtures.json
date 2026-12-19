@@ -57,5 +57,37 @@
       {"title": "পাঠাগার", "tech": ["Python", "SQLite"], "description": "বই খোঁজার ব্যবস্থা।"},
       {"title": "হিসাব", "tech": ["Go", "React"], "description": "আয় ও ব্যয়ের তালিকা।"}
     ]
+  },
+  {
+    "name": "invented_two_page_field_regression",
+    "language": "en",
+    "raw_text": "Mira Solano\nmira.solano@example.test | +880 1700-555-019\nProfessional Experience\nPlatform Engineer — Northstar Analytics (2021-03 to 2024-08)\nBuilt a data ingestion platform for event analytics.\nTechnologies: Python, Kafka, PostgreSQL\nResearch Assistant — Meridian Lab (2019-09 to 2021-02)\nEvaluated document retrieval methods.\nTechnologies: Python\nSelected Projects\nCedar Index\nImplemented a multilingual search index for public records.\nTechnologies: Python, SQLite\nEducation\nM.Eng. Computer Systems, Meridian Institute, 2021\nB.Sc. Software Engineering, Eastport University, 2019\nCertificates\nCloud Operations Associate (2022)\nReferences\nLeena Dastur | Referee | leena.dastur@example.test | +880 1800-777-006\nOmar Vale | Former Supervisor | omar.vale@example.test | +880 1800-777-008\n",
+    "expected_skills": ["python", "kafka", "postgresql", "sqlite"],
+    "forbidden_skills": ["accounting", "kubernetes"],
+    "expected_jobs": 2,
+    "min_education_count": 2,
+    "expected_projects": [
+      {"title": "Cedar Index", "tech": ["Python", "SQLite"], "description": "multilingual search index"}
+    ],
+    "expected_fields": {
+      "contact": {
+        "name": "Mira Solano",
+        "email": "mira.solano@example.test",
+        "phone": ["+880 1700-555-019"]
+      },
+      "employment": [
+        {"type": "job", "title": "Platform Engineer", "start_date": "2021-03", "end_date": "2024-08", "company": "Northstar Analytics", "description": "data ingestion platform", "tech": ["Python", "Kafka", "PostgreSQL"]},
+        {"type": "job", "title": "Research Assistant", "start_date": "2019-09", "end_date": "2021-02", "company": "Meridian Lab", "description": "document retrieval methods", "tech": ["Python"]}
+      ],
+      "projects": [
+        {"type": "project", "title": "Cedar Index", "description": "multilingual search index", "tech": ["Python", "SQLite"]}
+      ],
+      "education": [
+        {"degree": "M.Eng. Computer Systems", "institution": "Meridian Institute", "year": "2021"},
+        {"degree": "B.Sc. Software Engineering", "institution": "Eastport University", "year": "2019"}
+      ],
+      "certificates": ["Cloud Operations Associate (2022)"],
+      "confidence_reliability": {"threshold": 0.7, "high": true}
+    }
   }
 ]

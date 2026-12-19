@@ -12,7 +12,10 @@ import numpy as np
 
 from . import project_roles
 from .encoding import file_sha256
-from .normalization import DIGITS, degree_level, known_skills, location_details, normalize, skill, split_skills
+from .normalization import DIGITS, degree_level, known_skills, location_details, skill
+from .parsing.confidence import Assessment, assess
+from .parsing.contacts import extract_contacts
+from .parsing.sections import Document, certificates, segment, spoken_languages
 from .schemas import CV, Education, Experience
 
 LINE_LABELS: tuple[str, ...] = (
@@ -103,65 +106,6 @@ NON_SKILL_LABELS = {
     "gpa",
 }
 
-SECTION_KEYWORDS: dict[str, tuple[str, ...]] = {
-    "summary": (
-        "summary",
-        "professional summary",
-        "career objective",
-        "objective",
-        "profile",
-        "about me",
-        "সারসংক্ষেপ",
-        "উদ্দেশ্য",
-    ),
-    "skills": (
-        "skills",
-        "technical skills",
-        "skills summary",
-        "core skills",
-        "key skills",
-        "core competencies",
-        "competencies",
-        "technologies",
-        "দক্ষতা",
-        "কারিগরি দক্ষতা",
-    ),
-    "experience": (
-        "experience",
-        "work experience",
-        "employment",
-        "employment history",
-        "work history",
-        "career history",
-        "professional experience",
-        "অভিজ্ঞতা",
-        "কাজের অভিজ্ঞতা",
-        "কর্মঅভিজ্ঞতা",
-    ),
-    "projects": ("projects", "key projects", "personal projects", "academic projects", "প্রকল্প"),
-    "education": (
-        "education",
-        "educational qualification",
-        "educational qualifications",
-        "academic background",
-        "educational background",
-        "academic qualification",
-        "শিক্ষাগত যোগ্যতা",
-        "শিক্ষা",
-    ),
-    "certifications": ("certifications", "certificates", "training", "licenses", "প্রশিক্ষণ", "সার্টিফিকেশন"),
-    "languages": ("languages", "language", "language skills", "language proficiency", "ভাষা", "ভাষাগত দক্ষতা"),
-    "other": ("research", "publications", "awards", "interests", "extracurricular activities"),
-    "references": ("references", "referees", "রেফারেন্স"),
-}
-
-INLINE_FIELD_KEYWORDS: dict[str, tuple[str, ...]] = {
-    "name": ("name", "full name", "নাম", "নামের বিবরণ"),
-    "location": ("location", "address", "present address", "city", "অবস্থান", "ঠিকানা"),
-    "email": ("email", "e-mail", "ইমেইল"),
-    "phone": ("phone", "mobile", "contact", "cell", "ফোন", "মোবাইল"),
-}
-
 DATE_TOKEN = (
     r"(?:(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|"
     r"aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\s+\d{4}|"
@@ -173,19 +117,6 @@ DATE_RANGE_RE = re.compile(
     re.IGNORECASE,
 )
 YEAR_RE = re.compile(r"\b((?:19|20)\d{2})\b")
-KNOWN_LANGUAGES = {
-    "english": "English",
-    "bengali": "Bengali",
-    "bangla": "Bangla",
-    "বাংলা": "Bangla",
-    "ইংরেজি": "English",
-    "hindi": "Hindi",
-    "urdu": "Urdu",
-    "arabic": "Arabic",
-    "german": "German",
-    "french": "French",
-    "japanese": "Japanese",
-}
 
 
 def _to_ascii_digits(value: str) -> str:
@@ -217,36 +148,14 @@ def _is_noise_line(line: str) -> bool:
     return False
 
 
-def _match_header_line(line: str, active_section: str | None = None) -> tuple[str | None, str]:
-    """Detect standalone or inline section header ('Skills: Python, SQL' -> ('skills', 'Python, SQL'))."""
-    raw = line.strip()
-    if BULLET_PREFIX_RE.match(raw):
-        return None, ""
-    stripped = raw.strip()
-    if not stripped:
-        return None, ""
-    if ":" in stripped:
-        head, rest = stripped.split(":", 1)
-        head_norm = normalize(head)
-        rest_stripped = rest.strip()
-        # Inside Technical Skills, 'Languages: TypeScript, Python, Go' is a skill category, not spoken Languages.
-        if active_section == "skills" and head_norm in SECTION_KEYWORDS["languages"]:
-            rest_norm = normalize(rest_stripped)
-            has_spoken = any(re.search(r"(?<!\w)" + re.escape(k) + r"(?!\w)", rest_norm) for k in KNOWN_LANGUAGES)
-            if not has_spoken or known_skills(rest_stripped):
-                return None, ""
-        for sec, variants in SECTION_KEYWORDS.items():
-            if head_norm in variants:
-                return sec, rest_stripped
-        for fld, variants in INLINE_FIELD_KEYWORDS.items():
-            if head_norm in variants:
-                return f"field:{fld}", rest_stripped
-    norm = normalize(stripped.rstrip(":"))
-    if len(stripped) <= 45:
-        for sec, variants in SECTION_KEYWORDS.items():
-            if norm in variants:
-                return sec, ""
-    return None, ""
+def parse_sections(text: str) -> Document:
+    return segment(
+        [
+            s
+            for line in text.splitlines()
+            if (s := line.strip()) and not INJECTION_RE.search(s) and not _is_noise_line(s)
+        ]
+    )
 
 
 def _infer_exp_type(title: str, section: str) -> str:
@@ -273,6 +182,23 @@ def _split_title_company(header_text: str) -> tuple[str, str]:
     return clean[:200], ""
 
 
+def _employment_metadata(line: str) -> tuple[str, str, str, str] | None:
+    """Parse a dated client/collaboration metadata line without implying employment."""
+    match = re.match(r"^(industry\s+collaboration|client\s+project)\s*:\s*(.+)$", line, re.I)
+    dates = DATE_RANGE_RE.search(_to_ascii_digits(line)) if match else None
+    if not match or not dates:
+        return None
+    relationship = match.group(1).casefold()
+    before_date = line[: dates.start()]
+    company = re.sub(r"^(?:industry\s+collaboration|client\s+project)\s*:\s*", "", before_date, flags=re.I)
+    company = company.split("|", 1)[0].strip(" ,-|–—")
+    if re.search(r",\s*Bangladesh$", company, re.I):
+        company = re.sub(r",\s*Bangladesh$", "", company, flags=re.I).strip()
+    start = _normalize_date_str(dates.group(1))
+    end = _normalize_date_str(dates.group(2))
+    return relationship, company[:200], start, end
+
+
 def _looks_like_tech_list(line: str) -> bool:
     if "," not in line or line.endswith((".", "।", "!", "?")) or re.search(r",\s*(and|or|এবং)\s", line, re.I):
         return False
@@ -286,7 +212,19 @@ def _looks_like_tech_list(line: str) -> bool:
 
 
 def _parse_projects(lines: list[str]) -> list[Experience]:
-    lines = [s for s in lines if not INJECTION_RE.search(s) and not _is_noise_line(s)]
+    def clean_project_line(value: str) -> str:
+        # PDF text extraction may leave font glyph placeholders beside project titles.
+        value = re.sub(r"\(cid:\d+\)|\ufffd", " ", value, flags=re.I)
+        return re.sub(r"\s+", " ", value).strip().rstrip("§\x80 ").strip()
+
+    metadata = re.compile(r"^(?:authors?|research\s+supervisor|supervisor)\s*:", re.IGNORECASE)
+    lines = [
+        clean
+        for raw in lines
+        if not INJECTION_RE.search(raw)
+        and not _is_noise_line(raw)
+        and not metadata.match(clean := clean_project_line(raw))
+    ]
     predictions = project_roles.predict_roles(lines)
     entries = []
     current = None
@@ -294,7 +232,9 @@ def _parse_projects(lines: list[str]) -> list[Experience]:
 
     def finish():
         if current:
-            current["explicit_tech"] = [s.strip() for s in re.split(r"[,;|•]", stack) if 0 < len(s.strip()) <= 60]
+            current["explicit_tech"] = [
+                s.strip().rstrip(".") for s in re.split(r"[,;|•]", stack) if 0 < len(s.strip().rstrip(".")) <= 60
+            ]
             entries.append(_finalize_experience(current, "projects"))
 
     in_stack = False
@@ -303,19 +243,36 @@ def _parse_projects(lines: list[str]) -> list[Experience]:
         if not line or line in {"•", "▪", "◦", "−"} or PROJECT_META_RE.match(line):
             in_stack = False
             continue
+        thesis = re.match(r"^(?:undergraduate\s+)?thesis\s*:\s*(.+)$", line, re.I)
+        if thesis:
+            line = thesis.group(1)
+            line = re.sub(r"\s*\|\s*(?:lead|primary|co-)?\s*(?:technical\s+)?researcher\b.*$", "", line, flags=re.I)
         prefix = project_roles.STACK.match(line)
         if prefix:
             stack = (stack + ", " if stack else "") + line[prefix.end() :]
             in_stack = True
             continue
         bullet = bool(BULLET_PREFIX_RE.match(raw))
+        if current and not bullet:
+            project_key = current["title"].split(" - ", 1)[0].split(" | ", 1)[0].strip()
+            subtitle = re.match(rf"^{re.escape(project_key)}:\s*(.+)$", line, re.I)
+            if subtitle and project_key:
+                current["desc_parts"].append(subtitle.group(1))
+                continue
         heading, colon, inline = line.partition(": ")
         structured = bool(project_roles.SEPARATOR.search(heading)) and not heading.endswith((".", "।"))
         if bullet and colon and index + 1 < len(lines):
             # Inline titles can include the entire first sentence, including its punctuation.
             structured |= bool(project_roles.STACK.match(BULLET_PREFIX_RE.sub("", lines[index + 1])))
         if current and not bullet and not structured:
-            if in_stack and (stack.endswith(",") or (role == "continuation" and confidence > 0.6)):
+            if in_stack and (
+                stack.endswith(",")
+                or (
+                    role == "continuation"
+                    and confidence > 0.6
+                    and (_looks_like_tech_list(line) or len(line.split()) <= 4)
+                )
+            ):
                 stack += " " + line
                 continue
             if (
@@ -329,7 +286,7 @@ def _parse_projects(lines: list[str]) -> list[Experience]:
                 continue
         in_stack = False
         # Never promote a clipped sentence to a title just because it is short.
-        title = role == "title" and confidence >= 0.65 and not line.endswith((".", "।", ",", ";"))
+        title = bool(thesis) or (role == "title" and confidence >= 0.65 and not line.endswith((".", "।", ",", ";")))
         if bullet and not colon and confidence <= 0.9:
             title = False
         if current and (PROSE_VERB_START_RE.match(line) or not (structured or title)):
@@ -359,7 +316,7 @@ def _parse_experience_lines(lines: list[str], section: str) -> list[Experience]:
     entries: list[Experience] = []
     current: dict | None = None
 
-    for raw_line in lines:
+    for line_index, raw_line in enumerate(lines):
         raw_stripped = raw_line.strip()
         is_bullet = bool(BULLET_PREFIX_RE.match(raw_stripped))
         line = BULLET_PREFIX_RE.sub("", raw_stripped).strip() if is_bullet else raw_stripped
@@ -367,8 +324,38 @@ def _parse_experience_lines(lines: list[str], section: str) -> list[Experience]:
             continue
         ascii_line = _to_ascii_digits(line)
         date_match = DATE_RANGE_RE.search(ascii_line) if not is_bullet else None
+        tech_match = re.match(r"^(?:technologies|technical skills|tech stack|stack)\s*:\s*(.+)$", line, re.I)
+        metadata = _employment_metadata(line)
+        if metadata and current is not None:
+            relationship, company, start, end = metadata
+            current["company"] = company or current["company"]
+            current["start_date"], current["end_date"] = start, end
+            current["type"] = "freelance"
+            current["desc_parts"].insert(0, relationship.title() + ".")
+            continue
 
-        if date_match or current is None:
+        # Dates are often placed on a separate line beneath an engagement heading.
+        # Attach them to that heading rather than creating an empty dated entry.
+        if (
+            date_match
+            and current is not None
+            and not ascii_line[: date_match.start()].strip()
+            and not ascii_line[date_match.end() :].strip()
+        ):
+            current["start_date"] = _normalize_date_str(date_match.group(1))
+            current["end_date"] = _normalize_date_str(date_match.group(2))
+            continue
+
+        if tech_match and current is not None:
+            current["explicit_tech"].extend(
+                value.strip() for value in re.split(r"[,;|•]", tech_match.group(1)) if value.strip()
+            )
+            continue
+
+        next_line = lines[line_index + 1].strip() if line_index + 1 < len(lines) else ""
+        next_metadata = _employment_metadata(next_line)
+        next_is_date = bool(DATE_RANGE_RE.fullmatch(_to_ascii_digits(next_line.strip(" ()[]{}.,:;|–—-"))))
+        if date_match or current is None or next_is_date or next_metadata:
             if current is not None:
                 entries.append(_finalize_experience(current, section))
             start_date = _normalize_date_str(date_match.group(1)) if date_match else ""
@@ -382,7 +369,12 @@ def _parse_experience_lines(lines: list[str], section: str) -> list[Experience]:
                 before, after = ascii_line[: date_match.start()], ascii_line[date_match.end() :].strip(" )|–—-")
                 if after.lower() in {"remote", "hybrid", "onsite"} or after.isdigit() or any(location_details(after)):
                     without_dates = before.rstrip(" (")
-            title, company = _split_title_company(without_dates)
+            if next_metadata:
+                # Preserve the product subtitle; the organization is on the next line.
+                title = re.sub(r"\(cid:\d+\)", "", without_dates).rstrip(" §\x80\ufffd")
+                company = ""
+            else:
+                title, company = _split_title_company(without_dates)
             current = {
                 "title": title,
                 "company": company,
@@ -390,6 +382,7 @@ def _parse_experience_lines(lines: list[str], section: str) -> list[Experience]:
                 "end_date": end_date,
                 "desc_parts": [],
                 "explicit_tech": [],
+                "type": "freelance" if next_metadata else "",
             }
         elif not PROJECT_META_RE.search(line):
             current["desc_parts"].append(line)
@@ -403,17 +396,20 @@ def _finalize_experience(item: dict, section: str) -> Experience:
     description = " ".join(item["desc_parts"]).strip()[:2000]
     tech_list: list[str] = []
     seen_tech: set[str] = set()
-    for raw_t in item.get("explicit_tech", []):
+    for value in item.get("explicit_tech", []):
+        raw_t = value.rstrip(".")
         key = skill(raw_t) or raw_t.casefold()
         if key and key not in seen_tech:
             seen_tech.add(key)
             tech_list.append(raw_t[:200])
-    for detected in sorted(known_skills(f"{item['title']} {description}")):
+    # An explicit stack is authoritative. Recover known technologies from prose only when absent.
+    inferred_skills = set() if tech_list else known_skills(f"{item['title']} {description}")
+    for detected in sorted(inferred_skills):
         if detected not in seen_tech:
             seen_tech.add(detected)
             tech_list.append(detected)
     return Experience(
-        type=_infer_exp_type(item["title"], section),
+        type=item.get("type") or _infer_exp_type(item["title"], section),
         title=item["title"][:200],
         company=item["company"][:200],
         start_date=item["start_date"][:200],
@@ -424,10 +420,13 @@ def _finalize_experience(item: dict, section: str) -> Experience:
 
 
 def _clean_institution_line(ascii_line: str) -> tuple[str, str]:
+    expected = re.search(r"expected\s+graduation\s*:?\s*(" + DATE_TOKEN + r")", ascii_line, re.I)
     date_match = DATE_RANGE_RE.search(ascii_line)
     year_str = ""
     text = ascii_line
-    if date_match:
+    if expected:
+        year_str = expected.group(1).strip()
+    elif date_match:
         s_d = _normalize_date_str(date_match.group(1))
         e_d = _normalize_date_str(date_match.group(2))
         year_str = f"{s_d[:4]} - {e_d[:4] if e_d[:4].isdigit() else e_d}" if s_d else e_d
@@ -447,6 +446,12 @@ def _clean_institution_line(ascii_line: str) -> tuple[str, str]:
     return inst[:200], year_str[:200]
 
 
+def _is_year_or_date_only(line: str) -> bool:
+    """Whether a line contains only a year/date range and harmless punctuation."""
+    value = _to_ascii_digits(line).strip(" ()[]{}.,:;|–—-")
+    return bool(value and (YEAR_RE.fullmatch(value) or DATE_RANGE_RE.fullmatch(value)))
+
+
 def _parse_education_lines(lines: list[str]) -> list[Education]:
     entries: list[Education] = []
     pending_inst: tuple[str, str] | None = None
@@ -457,10 +462,14 @@ def _parse_education_lines(lines: list[str]) -> list[Education]:
         line = BULLET_PREFIX_RE.sub("", raw_stripped).strip() if is_bullet else raw_stripped
         if not line or INJECTION_RE.search(line) or _is_noise_line(line):
             continue
-        if entries and line.lower().startswith("duration:"):
-            _, duration = _clean_institution_line(_to_ascii_digits(line))
-            if duration:
-                entries[-1].year = duration
+        if (
+            entries
+            and not pending_inst
+            and (re.match(r"^(?:duration|c?gpa|expected graduation)\s*:", line, re.I) or _is_year_or_date_only(line))
+        ):
+            _, year = _clean_institution_line(_to_ascii_digits(line))
+            if year:
+                entries[-1].year = year
             continue
         if EDU_DETAIL_BULLET_RE.search(line):
             continue
@@ -507,9 +516,14 @@ def _parse_education_lines(lines: list[str]) -> list[Education]:
                 pending_inst = None
                 entries.append(Education(degree=cleaned[:200], institution=inst_name, year=year or inst_year))
             else:
-                parts = [p.strip() for p in re.split(r"[,|—–]|\s+-\s+", cleaned, maxsplit=1) if p.strip()]
-                degree = parts[0][:200] if parts else cleaned[:200]
-                institution = _clean_institution_line(parts[1])[0] if len(parts) > 1 else ""
+                if "|" in cleaned:
+                    degree_part, institution_part = cleaned.split("|", 1)
+                    degree = degree_part.strip(" ,-|—–")[:200]
+                    institution = _clean_institution_line(institution_part)[0]
+                else:
+                    parts = [p.strip() for p in re.split(r"[,|—–]|\s+-\s+", cleaned, maxsplit=1) if p.strip()]
+                    degree = parts[0][:200] if parts else cleaned[:200]
+                    institution = _clean_institution_line(parts[1])[0] if len(parts) > 1 else ""
                 entries.append(Education(degree=degree, institution=institution, year=year))
             continue
 
@@ -525,68 +539,30 @@ def _parse_education_lines(lines: list[str]) -> list[Education]:
 
 
 def estimate_confidence(cv: CV, raw_lines: list[str]) -> float:
-    """Compute a transparent 0.0-1.0 confidence score for local CV extraction quality."""
-    score = 0.0
-    if cv.skills:
-        score += 0.30 if len(cv.skills) >= 2 else 0.18
-    if cv.experience:
-        score += 0.25
-        if any(e.start_date for e in cv.experience):
-            score += 0.10
-    if cv.education and any(degree_level(e.degree) is not None for e in cv.education):
-        score += 0.20
-    elif cv.education:
-        score += 0.10
-    if cv.name:
-        score += 0.08
-    if cv.location or cv.email or cv.phone:
-        score += 0.07
-    if len(raw_lines) >= 12 and not cv.experience and not cv.education and len(cv.skills) < 2:
-        score *= 0.5
-    return round(min(score, 1.0), 3)
+    return assess(cv, parse_sections("\n".join(raw_lines))).overall
 
 
 class RuleBasedCVParser:
     """Section-based EN/BN parser with contextual project reconstruction."""
 
     def parse_with_confidence(self, text: str) -> tuple[CV, float]:
-        raw_lines = [ln.strip() for ln in text.splitlines() if ln.strip()]
-        sections: dict[str, list[str]] = {k: [] for k in SECTION_KEYWORDS}
-        header_lines: list[str] = []
-        inline_fields: dict[str, str] = {}
-        active_section: str | None = None
+        doc = parse_sections(text)
+        cv = self.parse_sections(doc)
+        return cv, assess(cv, doc).overall
 
-        for line in raw_lines:
-            if INJECTION_RE.search(line) or _is_noise_line(line):
-                continue
-            tag, remainder = _match_header_line(line, active_section=active_section)
-            if tag and tag.startswith("field:"):
-                field_name = tag.split(":", 1)[1]
-                if remainder and field_name not in inline_fields:
-                    inline_fields[field_name] = remainder
-                continue
-            if tag is not None:
-                active_section = tag
-                if remainder:
-                    sections[active_section].append(remainder)
-                continue
-            if active_section is None:
-                header_lines.append(line)
-            else:
-                sections[active_section].append(line)
-
-        safe_text = "\n".join(ln for ln in raw_lines if not INJECTION_RE.search(ln) and not _is_noise_line(ln))
-        email_match = EMAIL_RE.search(inline_fields.get("email", "") or safe_text)
-        email = email_match.group(0)[:200] if email_match else ""
-        phones = list(
-            dict.fromkeys(PHONE_RE.findall(_to_ascii_digits(inline_fields.get("phone", "") + " " + safe_text)))
-        )[:10]
+    def parse_sections(self, doc: Document) -> CV:
+        sections, header_lines, inline_fields = doc.sections, doc.header, doc.fields
+        email, phones = extract_contacts(header_lines, inline_fields)
 
         # Candidate name from inline field or first clean header line.
         name = inline_fields.get("name", "").strip()[:200]
         if not name:
             for candidate in header_lines[:5]:
-                if EMAIL_RE.search(candidate) or PHONE_RE.search(_to_ascii_digits(candidate)):
+                if (
+                    EMAIL_RE.search(candidate)
+                    or PHONE_RE.search(_to_ascii_digits(candidate))
+                    or extract_contacts([candidate], {})[1]
+                ):
                     continue
                 if (
                     "github.com" in candidate.lower()
@@ -618,25 +594,32 @@ class RuleBasedCVParser:
         # + known skills from Experience/Projects.
         raw_skills: list[str] = []
         for s_line in sections["skills"]:
-            s_clean = SKILL_CATEGORY_PREFIX_RE.sub("", BULLET_PREFIX_RE.sub("", s_line.strip()))
+            source = BULLET_PREFIX_RE.sub("", s_line.strip())
+            if EMAIL_RE.search(source) or PROJECT_META_RE.match(source) or PROSE_VERB_START_RE.match(source):
+                continue
+            s_clean = SKILL_CATEGORY_PREFIX_RE.sub("", source)
+            if len(s_clean.split()) > 8 and not re.search(r"[,;|]", s_clean):
+                raw_skills.extend(sorted(known_skills(s_clean)))
+                continue
             s_clean = re.sub(r"\(([^()]*,[^()]*)\)", r", \1", s_clean)
             for item in re.split(r"[,;|\n•]", s_clean):
                 cleaned = item.strip(" -*▪◦").rstrip(".")
-                if cleaned and len(cleaned) <= 60 and cleaned.casefold() not in NON_SKILL_LABELS:
+                if (
+                    cleaned
+                    and len(cleaned) <= 60
+                    and cleaned.casefold() not in NON_SKILL_LABELS
+                    and not PROJECT_META_RE.match(cleaned)
+                ):
                     raw_skills.append(cleaned)
         exp_entries = _parse_experience_lines(sections["experience"], "experience") + _parse_experience_lines(
             sections["projects"], "projects"
         )
-        seen_canonical = {skill(s) or s.casefold() for s in raw_skills if s}
-        for entry in exp_entries:
-            for tech_item in entry.tech:
-                key = skill(tech_item) or tech_item.casefold()
-                if key and key not in seen_canonical:
-                    raw_skills.append(tech_item)
-                    seen_canonical.add(key)
+        raw_skills.extend(t for entry in exp_entries for t in entry.tech)
         if not raw_skills and not sections["skills"]:
-            for detected in sorted(known_skills(safe_text)):
-                raw_skills.append(detected)
+            safe_text = "\n".join(
+                line for owner, line in doc.content if owner in {None, "summary", "experience", "projects"}
+            )
+            raw_skills.extend(sorted(known_skills(safe_text)))
 
         # Deduplicate while preserving original display casing.
         dedup_skills: list[str] = []
@@ -649,31 +632,14 @@ class RuleBasedCVParser:
 
         edu_entries = _parse_education_lines(sections["education"])
 
-        languages: list[str] = []
-        for l_line in sections["languages"]:
-            norm_l = normalize(l_line)
-            matched_in_line = False
-            for key, label in KNOWN_LANGUAGES.items():
-                if re.search(r"(?<!\w)" + re.escape(key) + r"(?!\w)", norm_l) and label not in languages:
-                    languages.append(label)
-                    matched_in_line = True
-            if not matched_in_line:
-                for tok in split_skills(l_line):
-                    if tok in KNOWN_LANGUAGES and KNOWN_LANGUAGES[tok] not in languages:
-                        languages.append(KNOWN_LANGUAGES[tok])
-        if not languages:
-            norm_all = normalize(safe_text)
-            for key, label in KNOWN_LANGUAGES.items():
-                if re.search(r"(?<!\w)" + re.escape(key) + r"(?!\w)", norm_all) and label not in languages:
-                    languages.append(label)
-
-        certifications = [c.lstrip("•-*▪◦ ").strip()[:200] for c in sections["certifications"] if c.strip()][:30]
+        languages = spoken_languages(sections["languages"] or header_lines)
+        certifications = certificates(sections["certifications"])
         references = [r.lstrip("•-*▪◦ ").strip()[:200] for r in sections["references"] if r.strip()][:20]
 
         cv = CV(
             name=name,
             email=email,
-            phone=phones,
+            phone=phones[:10],
             location=location,
             summary=summary,
             skills=dedup_skills[:100],
@@ -683,7 +649,7 @@ class RuleBasedCVParser:
             certifications=certifications,
             references=references,
         )
-        return cv, estimate_confidence(cv, raw_lines)
+        return cv
 
 
 def decode_bio_spans(
@@ -790,14 +756,18 @@ class ONNXCVParser:
         return results
 
     def parse_with_confidence(self, text: str) -> tuple[CV, float]:
-        base_cv, base_conf = self.rules.parse_with_confidence(text)
-        raw_lines = [
-            ln.strip()
-            for ln in text.splitlines()
-            if ln.strip() and not INJECTION_RE.search(ln) and not _is_noise_line(ln)
+        doc = parse_sections(text)
+        cv = self.parse_sections(doc)
+        return cv, assess(cv, doc).overall
+
+    def parse_sections(self, doc: Document) -> CV:
+        base_cv = self.rules.parse_sections(doc)
+        content = [
+            (section, line) for section, line in doc.content if section in {None, "summary", "education", "experience"}
         ][:160]
+        raw_lines = [line for _, line in content]
         if not raw_lines:
-            return base_cv, base_conf
+            return base_cv
 
         predictions = self.predict_lines(raw_lines)
         name = base_cv.name
@@ -843,26 +813,12 @@ class ONNXCVParser:
         neural_exp: list[Experience] = []
         neural_edu: list[Education] = []
 
-        active_section = None
-        seen_sections = set()
-        for line_text, (role, spans) in zip(raw_lines, predictions, strict=True):
-            tag, remainder = _match_header_line(line_text, active_section)
-            if tag:
-                if tag.startswith("field:"):
-                    continue
-                active_section = tag
-                seen_sections.add(tag)
-                # Do not attach bullets from a later section to an unheaded job.
-                if not remainder:
-                    continue
-            # The contextual decoder owns explicit project blocks, including their skills.
-            if active_section in {"projects", "other", "languages", "references"}:
-                continue
+        for (active_section, line_text), (role, spans) in zip(content, predictions, strict=True):
             is_bullet = bool(BULLET_PREFIX_RE.match(line_text))
             clean_line = BULLET_PREFIX_RE.sub("", line_text).strip() if is_bullet else line_text
-            if not name and not is_bullet and (spans.get("NAME") or role == "HEADER_NAME"):
+            if active_section is None and not name and not is_bullet and (spans.get("NAME") or role == "HEADER_NAME"):
                 name = (spans["NAME"][0] if spans.get("NAME") else clean_line)[:200]
-            if not location and spans.get("LOCATION"):
+            if active_section is None and not location and spans.get("LOCATION"):
                 location = spans["LOCATION"][0][:200]
             if role == "SUMMARY" and active_section in {None, "summary"}:
                 summary_parts.append(clean_line)
@@ -873,6 +829,8 @@ class ONNXCVParser:
             if (
                 role in {"EXP_HEADER", "PROJECT_HEADER"}
                 and active_section is None
+                and not (name and clean_line.casefold().startswith(name.casefold()))
+                and not EMAIL_RE.search(clean_line)
                 and not is_bullet
                 and not EDU_DETAIL_BULLET_RE.search(clean_line)
                 and not PROJECT_META_RE.search(clean_line)
@@ -919,7 +877,7 @@ class ONNXCVParser:
         # Recover unheaded entries by type without replacing explicit sections or duplicating jobs.
         merged_exp = list(base_cv.experience)
         for project, section in ((False, "experience"), (True, "projects")):
-            if section not in seen_sections and not any((e.type == "project") == project for e in merged_exp):
+            if section not in doc.headings and not any((e.type == "project") == project for e in merged_exp):
                 merged_exp.extend(e for e in neural_exp if (e.type == "project") == project)
         merged_cv = CV(
             name=name,
@@ -934,8 +892,7 @@ class ONNXCVParser:
             certifications=base_cv.certifications,
             references=base_cv.references,
         )
-        conf = max(base_conf, estimate_confidence(merged_cv, raw_lines))
-        return merged_cv, conf
+        return merged_cv
 
 
 class LocalCVParserEngine:
@@ -952,6 +909,10 @@ class LocalCVParserEngine:
         return "local-onnx" if self.onnx is not None else "local-rules"
 
     def parse_with_confidence(self, text: str) -> tuple[CV, float]:
-        if self.onnx is not None:
-            return self.onnx.parse_with_confidence(text)
-        return self.rules.parse_with_confidence(text)
+        cv, report = self.parse_with_report(text)
+        return cv, report.overall
+
+    def parse_with_report(self, text: str) -> tuple[CV, Assessment]:
+        doc = parse_sections(text)
+        cv = (self.onnx or self.rules).parse_sections(doc)
+        return cv, assess(cv, doc)

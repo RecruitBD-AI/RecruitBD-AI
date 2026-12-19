@@ -173,7 +173,7 @@ def employment_years(cv: CV, today: date) -> tuple[float | None, list[str]]:
 
 DEGREES = [
     (6, r"(?<!\w)(?:ph\.?d|doctorate|পিএইচডি)(?!\w)"),
-    (5, r"(?<!\w)(?:master\w*|m\.?sc|mba|m\.?com|m\.?a|llm|স্নাতকোত্তর|মাস্টার্স)(?!\w)"),
+    (5, r"(?<!\w)(?:master\w*|m\.?sc|m\.?eng|mba|m\.?com|m\.?a|llm|স্নাতকোত্তর|মাস্টার্স|এমবিএ)(?!\w)"),
     (4, r"(?<!\w)(?:bachelor\w*|b\.?sc|bba|b\.?com|b\.?a|mbbs|bds|llb|honou?rs|স্নাতক|অনার্স)(?!\w)"),
     (3, r"(?<!\w)(?:diploma|ডিপ্লোমা)(?!\w)"),
     (2, r"(?<!\w)(?:hsc|higher secondary|উচ্চ মাধ্যমিক|এইচএসসি)(?!\w)"),
