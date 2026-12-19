@@ -28,7 +28,7 @@ def training_view(doc, seed):
     lines = []
 
     def add(text, section, role="body"):
-        lines.append({"text": text, "section": section, "role": role})
+        lines.append({"text": text, "section": section, "role": role, "owner": owner})
 
     def wrap(text, section, role="body"):
         words = text.split()

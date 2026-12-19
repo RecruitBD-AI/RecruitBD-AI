@@ -184,3 +184,7 @@ We generated 50,000 synthetic views of 25,000 profiles and compared four heads o
 ## 9. Layout features
 
 Adding typography and column transitions improved synthetic heading F1 but reduced exact labeling of synthetic documents from 84.5% to 82.5%. Across two known PDFs, the model detected 18/20 entry starts versus 16/20 for text alone. Both produced 20 extra starts. Section assignments declined from 112/194 to 106/194 correct lines. Neither PDF exercised the column feature. Keep the experimental weights local; see the [controlled comparison and masked evaluation](DOCUMENT_CONTEXT.md#layout-experiment-after-6a3373f).
+
+## 10. Entry ownership
+
+The [entry ownership pilot](DOCUMENT_CONTEXT.md#entry-ownership-pilot) trained a pointer to each continuation's source entry. Synthetic ownership accuracy reached 95.97%. Across the same two private diagnostics the pointer recovered 58/90 continuation links versus 63/90 for the text control with nearest-start attachment. Retain the control and keep the experimental model out of serving.

@@ -96,3 +96,30 @@ RTX 3070 Laptop GPU, PyTorch 2.16.0+cu132, 37,730 unique strings. Control select
 & $py -m ml.train_parser.probe_context --python .venv/Scripts/python.exe --pdf $privatePdf `
   --annotations $privateAnnotations --checkpoint $base "$run/layout"
 ```
+
+## Entry ownership pilot
+
+We preserved owner IDs through training augmentation. For jobs, projects and education, a start line links to itself and a continuation links to its entry's first line. Other sections and headings use a separate outside class. These labels are training targets only. The model sees text embeddings, without owner IDs, section labels or layout inputs.
+
+`--links` compares the varied contextual control and a joint model using the same data, optimizer and checkpoint criterion as above. The new head compares 64-dimensional queries and keys from the bidirectional GRU, scales their dot product by 1/8, adds a learned distance bias capped at 32 lines and subtracts 0.25 per line of distance. The pointer can select only the current or an earlier line, or the outside class. The encoder still sees future context. Pointer cross-entropy has the same weight as each existing loss. Self-links give a second estimate of entry boundaries, excluding the candidate header. Exact document accuracy continues to cover only sections and roles. Pointer scoring is quadratic in line count.
+
+For the private diagnostic we assume contiguous entries from each annotated start to the next start or the end of its annotated region. This approximates ownership and does not validate individual entity spans. The baseline attaches each continuation to the most recent predicted start, resetting at predicted headings. Scoring counts only gold continuations for ownership, and all annotated lines for false starts.
+
+```powershell
+& $py -m ml.train_parser.context_pilot --data "$run/data" --checkpoint $base --output "$run/links" --augment --links
+& $py -m ml.train_parser.probe_context --python .venv/Scripts/python.exe --pdf $privatePdf `
+  --annotations $privateAnnotations --checkpoint $base "$run/links"
+```
+
+The same RTX 3070 Laptop GPU and PyTorch environment processed 37,730 unique lines. Embedding took 51.49 s; the control selected epoch 7 in 12.62 s and the joint model selected epoch 5 in 12.20 s. Total 77.01 s, peak 1,310 MiB allocated. The control reproduced the varied results. Joint synthetic scores: .9952 section macro F1, .9797 role start F1, .9861 heading F1, .7625 exact document, .9597 continuation ownership accuracy and .9813 self-link start F1.
+
+| Diagnostic | Correct section lines | Correct starts | False starts | Correct continuation links |
+|---|---:|---:|---:|---:|
+| PDF 6, control + nearest start | 43/82 | 6/10 | 12 | 13/36 |
+| PDF 6, joint roles + nearest start | 47/82 | 7/10 | 15 | 17/36 |
+| PDF 6, joint pointers | 47/82 | 5/10 | 10 | 15/36 |
+| PDF 7, control + nearest start | 69/112 | 10/10 | 8 | 50/54 |
+| PDF 7, joint roles + nearest start | 68/112 | 10/10 | 11 | 47/54 |
+| PDF 7, joint pointers | 68/112 | 9/10 | 8 | 43/54 |
+
+**Decision:** keep the control. Direct pointers lost five correct continuations relative to the control and two true starts. The joint role predictions with nearest-start attachment gained one correct continuation but added six false starts. Two known documents are insufficient to select a deployment threshold. Future comparisons should measure long entries and non-entry prose separately on new, independently annotated documents.

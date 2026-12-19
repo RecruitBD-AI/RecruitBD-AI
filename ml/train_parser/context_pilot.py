@@ -12,6 +12,7 @@ from .layout import WIDTH, synthetic_features
 from .variation import training_view
 
 ROLES = ("heading", "start", "body")
+ENTRY_SECTIONS = {"experience", "education", "projects"}
 
 
 def load_split(path, split, limit):
@@ -24,6 +25,21 @@ def load_split(path, split, limit):
 
 def labels(doc):
     return [(SECTIONS.index(row["section"]), ROLES.index(row["role"])) for row in doc["lines"]]
+
+
+def owner_targets(doc):
+    """Zero means outside an entry. Other values are one-based start line indices."""
+    anchors = {}
+    result = []
+    for index, row in enumerate(doc["lines"], 1):
+        if row["section"] not in ENTRY_SECTIONS or row["role"] == "heading":
+            result.append(0)
+            continue
+        owner = row["owner"]
+        if row["role"] == "start":
+            anchors[owner] = index
+        result.append(anchors[owner])
+    return result
 
 
 def encode(checkpoint, texts, device):
@@ -48,7 +64,8 @@ def encode(checkpoint, texts, device):
     return torch.cat(vectors)
 
 
-def build_head(width, context, layout=False):
+def build_head(width, context, layout=False, links=False):
+    import torch
     from torch import nn
 
     class DocumentHead(nn.Module):
@@ -62,6 +79,12 @@ def build_head(width, context, layout=False):
             )
             self.out = nn.Linear(128, len(SECTIONS) + len(ROLES))
             self.style = nn.Linear(WIDTH, 128, bias=False) if layout else None
+            if links:
+                self.query = nn.Linear(128, 64)
+                self.key = nn.Linear(128, 64)
+                self.outside = nn.Linear(128, 1)
+                self.distance = nn.Embedding(33, 1)
+                nn.init.zeros_(self.distance.weight)
 
         def forward(self, x, lengths, style=None):
             h = self.project(x)
@@ -73,7 +96,15 @@ def build_head(width, context, layout=False):
                 h, _ = nn.utils.rnn.pad_packed_sequence(packed, batch_first=True, total_length=x.size(1))
             else:
                 h = self.sequence(h)
-            return self.out(h).split([len(SECTIONS), len(ROLES)], dim=-1)
+            logits = self.out(h).split([len(SECTIONS), len(ROLES)], dim=-1)
+            if not links:
+                return logits
+            positions = torch.arange(h.size(1), device=h.device)
+            delta = positions[:, None] - positions[None, :]
+            scores = self.query(h) @ self.key(h).transpose(1, 2) / 8
+            scores = scores + self.distance(delta.clamp(0, 32)).squeeze(-1) - 0.25 * delta
+            scores = scores.masked_fill(delta < 0, float("-inf"))
+            return (*logits, torch.cat([self.outside(h), scores], dim=-1))
 
     return DocumentHead()
 
@@ -83,14 +114,25 @@ def metrics(gold, pred):
 
     valid = gold[:, :, 0] != -100
     truth, guess = gold[valid].numpy(), pred[valid].numpy()
-    return {
+    result = {
         "section_macro_f1": round(
             f1_score(truth[:, 0], guess[:, 0], labels=list(range(len(SECTIONS))), average="macro", zero_division=0), 4
         ),
         "entry_start_f1": round(f1_score(truth[:, 1] == 1, guess[:, 1] == 1, zero_division=0), 4),
         "heading_f1": round(f1_score(truth[:, 1] == 0, guess[:, 1] == 0, zero_division=0), 4),
-        "exact_document": round(((gold == pred).all(-1) | ~valid).all(1).float().mean().item(), 4),
+        "exact_document": round(((gold[:, :, :2] == pred[:, :, :2]).all(-1) | ~valid).all(1).float().mean().item(), 4),
     }
+    if pred.size(-1) == 3:
+        owned = gold[:, :, 2] > 0
+        indices = gold.new_tensor(range(1, gold.size(1) + 1))
+        body = owned & (gold[:, :, 2] != indices)
+        result["body_owner_accuracy"] = (
+            round((pred[:, :, 2] == gold[:, :, 2])[body].float().mean().item(), 4) if body.any() else None
+        )
+        result["pointer_start_f1"] = round(
+            f1_score((gold[:, :, 2] == indices)[valid], (pred[:, :, 2] == indices)[valid], zero_division=0), 4
+        )
+    return result
 
 
 def train(args):
@@ -118,13 +160,21 @@ def train(args):
     data = {}
     for s, rows in docs.items():
         ids = pad_sequence([torch.tensor([table[line["text"]] for line in d["lines"]]) for d in rows], batch_first=True)
-        targets = pad_sequence([torch.tensor(labels(d)) for d in rows], batch_first=True, padding_value=-100)
+        targets = pad_sequence(
+            [
+                torch.tensor([(*pair, owner) for pair, owner in zip(labels(d), owner_targets(d), strict=True)])
+                for d in rows
+            ],
+            batch_first=True,
+            padding_value=-100,
+        )
         styles = pad_sequence([torch.tensor(synthetic_features(d, args.seed)) for d in rows], batch_first=True)
         data[s] = ids.to(device), targets.to(device), torch.tensor([len(d["lines"]) for d in rows]), styles.to(device)
     args.output.mkdir(parents=True, exist_ok=True)
-    for name in ("context", "layout") if args.layout else ("line", "context"):
+    models = ("context", "layout") if args.layout else ("line", "context")
+    for name in ("context", "links") if args.links else models:
         torch.manual_seed(args.seed)
-        head = build_head(vectors.size(1), name != "line", name == "layout").to(device)
+        head = build_head(vectors.size(1), name != "line", name == "layout", name == "links").to(device)
         opt = torch.optim.AdamW(head.parameters(), lr=0.002)
         loss = torch.nn.CrossEntropyLoss()
         run_start = time.perf_counter()
@@ -147,9 +197,11 @@ def train(args):
             head.train()
             for batch in torch.randperm(len(ids), generator=torch.Generator().manual_seed(args.seed + epoch)).split(64):
                 opt.zero_grad()
-                sections, roles = head(vectors[ids[batch]], lengths[batch], styles[batch])
+                sections, roles, *links = head(vectors[ids[batch]], lengths[batch], styles[batch])
                 y = targets[batch]
                 objective = loss(sections.transpose(1, 2), y[:, :, 0]) + loss(roles.transpose(1, 2), y[:, :, 1])
+                if links:
+                    objective = objective + loss(links[0].transpose(1, 2), y[:, :, 2])
                 objective.backward()
                 torch.nn.utils.clip_grad_norm_(head.parameters(), 1)
                 opt.step()
@@ -191,7 +243,11 @@ if __name__ == "__main__":
     cli.add_argument("--output", type=Path, required=True)
     cli.add_argument("--seed", type=int, default=42)
     cli.add_argument("--augment", action="store_true")
-    cli.add_argument("--layout", action="store_true", help="Compare contextual heads with and without style features")
+    experiment = cli.add_mutually_exclusive_group()
+    experiment.add_argument(
+        "--layout", action="store_true", help="Compare contextual heads with and without style features"
+    )
+    experiment.add_argument("--links", action="store_true", help="Jointly predict entry ownership and line labels")
     cli.add_argument("--train", type=int, default=2400)
     cli.add_argument("--evaluate", type=int, default=400)
     cli.add_argument("--epochs", type=int, default=8)

@@ -4,10 +4,10 @@ import json
 import pytest
 
 from backend.schemas import CV
-from ml.train_parser.context_pilot import labels, load_split
+from ml.train_parser.context_pilot import build_head, labels, load_split, owner_targets
 from ml.train_parser.documents import FAMILIES, documents, generate
 from ml.train_parser.layout import features, synthetic_features, text_digest
-from ml.train_parser.probe_context import score_ranges
+from ml.train_parser.probe_context import score_ranges, score_owners
 from ml.train_parser.variation import training_view
 
 
@@ -101,3 +101,42 @@ def test_layout_views_keep_alignment_without_mutating_document():
         assert styles == synthetic_features(view, 42)
         assert all(len(row) == 3 and all(-1 <= v <= 1 for v in row) for row in styles)
         assert json.dumps(view) == before
+
+
+def test_entry_pointers_use_one_based_anchors_even_after_augmentation():
+    for doc in documents(40, 42):
+        if doc["split"] != "train":
+            continue
+        for view in (doc, training_view(doc, 42)):
+            targets = owner_targets(view)
+            for i, (row, target) in enumerate(zip(view["lines"], targets, strict=True)):
+                if row["section"] in {"projects", "experience", "education"} and row["role"] != "heading":
+                    assert 1 <= target <= i + 1
+                    assert view["lines"][target - 1]["role"] == "start"
+                    assert view["lines"][target - 1]["owner"] == row["owner"]
+                else:
+                    assert target == 0
+
+
+def test_link_probe_counts_false_starts_and_resets_at_region_boundary():
+    case = {"starts": [1, 4], "ranges": [["projects", 0, 3], ["education", 3, 6], ["skills", 6, 7]]}
+    roles = ["heading", "start", "start", "heading", "start", "body", "body"]
+    assert score_owners(case, roles, [0, 2, 2, 0, 5, 5, 7]) == {
+        "body_lines": 2,
+        "nearest_correct": 1,
+        "pointer_correct": 2,
+        "pointer_true_starts": 2,
+        "pointer_extra_starts": 1,
+    }
+
+
+def test_pointer_masks_future_targets_and_ignores_batch_padding():
+    torch = pytest.importorskip("torch")
+    head = build_head(16, True, links=True).eval()
+    values = torch.randn(2, 7, 16)
+    scores = head(values, torch.tensor([7, 4]))[-1]
+    assert scores.shape == (2, 7, 8)
+    for i in range(7):
+        assert torch.isneginf(scores[:, i, i + 2 :]).all()
+    single = head(values[1:, :4], torch.tensor([4]))[-1]
+    torch.testing.assert_close(scores[1, :4, :5], single[0])
