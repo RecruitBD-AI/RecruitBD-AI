@@ -1,6 +1,8 @@
 """Tests for layout-aware extraction, LocalCVParser, HybridParser, LocalAdvisor, and parser training pipeline."""
 
 import asyncio
+import json
+from pathlib import Path
 from types import SimpleNamespace
 
 from fastapi.testclient import TestClient
@@ -9,11 +11,12 @@ from backend.advisor import LocalAdvisor
 from backend.app import create_app
 from backend.config import Settings
 from backend.extraction import extract_pdf_page_layout_text
-from backend.local_parser import LINE_LABELS, NER_LABELS, RuleBasedCVParser, decode_bio_spans
+from backend.local_parser import LINE_LABELS, NER_LABELS, ONNXCVParser, RuleBasedCVParser, decode_bio_spans
 from backend.matching import rank_job
 from backend.normalization import bd_today
 from backend.providers import HybridParser, LocalParser, ProviderError
 from backend.schemas import CV
+from eval.cv_parse_eval import score_parsed_cv
 from ml.train_parser.generate_dataset import generate_dataset
 from ml.train_parser.train_parser import align_bio_labels
 
@@ -67,6 +70,32 @@ def test_single_column_pdf_keeps_long_lines_in_reading_order():
     lines = extract_pdf_page_layout_text(FakePage()).splitlines()
     assert len(lines) == 4
     assert lines[0].endswith("0:510")
+
+
+def test_sparse_last_page_does_not_split_education_into_columns():
+    class FakePage:
+        width = 600
+        height = 800
+
+        def extract_words(self, **_kwargs):
+            return [
+                {"text": "University" if i == 0 else str(i), "x0": 40 + i * 40, "x1": 79 + i * 40, "top": 160}
+                for i in range(13)
+            ] + [{"text": "Engineering", "x0": 40, "x1": 110, "top": 175}]
+
+    assert extract_pdf_page_layout_text(FakePage()).endswith("12\nEngineering")
+
+
+def test_bundled_project_classifier_on_annotated_fixtures():
+    fixtures = Path(__file__).parents[1] / "eval/cv_fixtures/fixtures.json"
+    parser = RuleBasedCVParser()
+    for fixture in json.loads(fixtures.read_text(encoding="utf-8")):
+        cv, _ = parser.parse_with_confidence(fixture["raw_text"])
+        scores = score_parsed_cv(cv, fixture)
+        assert scores["project_count_ok"] and scores["experience_count_ok"], scores
+        assert scores["project_title_f1"] == 1 and scores["project_descriptions_ok"], scores
+        assert scores["project_tech_precision"] == scores["project_tech_recall"] == 1, scores
+        assert scores["hallucination_free"], scores
 
 
 def test_project_wrapped_bullets_and_standalone_titles():
@@ -140,6 +169,84 @@ def test_rule_based_parser_english_bangla_and_prompt_injection():
     lowered = {s.lower() for s in inj_cv.skills}
     assert "microsoft word" in lowered and "data entry" in lowered
     assert not (lowered & {"python", "kubernetes", "aws"})
+
+
+def test_contextual_project_roles_preserve_inline_descriptions_and_split_stacks():
+    text = (
+        "Skills Summary\n• Platforms: Linux, Windows\n"
+        "Projects\n"
+        "• Inventory - a stock tracker: The app manages\n"
+        "orders, invoices, and deliveries.\nTech: C#, .NET 8, Entity\nFramework Core, SQL Server\n"
+        "• Atlas - a desktop app: Displays satellite images.\n"
+        "Tech: Python, Qt,\nGDAL, Rasterio\n"
+        "Language\n• English - Fluent"
+    )
+    cv, _ = RuleBasedCVParser().parse_with_confidence(text)
+    first, second = cv.experience
+    assert first.description == "The app manages orders, invoices, and deliveries."
+    assert {".NET 8", "Entity Framework Core", "SQL Server"} <= set(first.tech)
+    assert second.title == "Atlas - a desktop app"
+    assert second.description == "Displays satellite images."
+    assert {"GDAL", "Rasterio"} <= set(second.tech)
+    assert "Linux" in cv.skills and "orders" not in cv.skills
+    assert cv.languages == ["English"]
+
+
+def test_neural_spans_cannot_turn_addresses_or_project_prose_into_skills():
+    parser = object.__new__(ONNXCVParser)
+    parser.rules = RuleBasedCVParser()
+    parser.predict_lines = lambda lines: [("SKILL_LINE", {"SKILL": [s]}) for s in lines]
+    text = (
+        "Candidate Example\nHouse 22, Road 7\nProjects\n"
+        "Desk - Ticket System\nPython, React, SQLite\n"
+        "github.com/org/ui | github.com/org/api\n"
+        "• Built a dashboard with\nreports, charts, and support tickets.\n"
+        "Research\n1. Language modelling."
+    )
+    cv, _ = parser.parse_with_confidence(text)
+    (entry,) = cv.experience
+    assert entry.title == "Desk - Ticket System"
+    assert entry.description == "Built a dashboard with reports, charts, and support tickets."
+    assert set(cv.skills) == {"Python", "React", "SQLite"}
+
+
+def test_project_sources_and_research_are_not_entries():
+    cv, _ = RuleBasedCVParser().parse_with_confidence(
+        "Projects\nSTUDIO\nA drawing tool.\n− Tools & Languages used: Java, Swing\nSource: Link\n"
+        "CANVAS2.0\nA visual editor.\nTools & Languages Used: HTML, CSS\n− Site: Link\n"
+        "Research\nAn unrelated study.\nSkills\n− Systems: Linux, Windows"
+    )
+    assert [e.title for e in cv.experience] == ["STUDIO", "CANVAS2.0"]
+    assert cv.experience[-1].description == "A visual editor."
+    assert {"HTML", "CSS"} <= set(cv.experience[-1].tech)
+    assert "Linux" in cv.skills
+
+
+def test_employment_and_education_keep_dates_and_locations_separate():
+    cv, _ = RuleBasedCVParser().parse_with_confidence(
+        "Experience\nEngineer, Example Inc Sep 2023 – Present Remote\n"
+        "Product Suite (Product of Example Inc)\n• Built services.\n"
+        "Intern, Example Labs Jan 2021 – Apr 2021 1\n"
+        "Education\nExample University 2017 – 2021 B.Sc. in Science and\nEngineering"
+    )
+    assert [e.company for e in cv.experience] == ["Example Inc", "Example Labs"]
+    assert cv.experience[1].type == "internship"
+    (edu,) = cv.education
+    assert edu.institution == "Example University"
+    assert edu.degree == "B.Sc. in Science and Engineering"
+    assert edu.year == "2017 - 2021"
+
+
+def test_education_wrapped_institution_and_duration():
+    cv, _ = RuleBasedCVParser().parse_with_confidence(
+        "Educational Background\nBachelor of Science, Example International\nUniversity-Bangladesh\n"
+        "− Duration: January 2023 till now (7th Semester)\n− Relevant Coursework:\nCSC101: Algorithms\n"
+        "Higher School Certificate, Example College, Dhaka, Bangladesh\n− Duration: 2019 – 2021"
+    )
+    assert [(e.institution, e.year) for e in cv.education] == [
+        ("Example International University-Bangladesh", "2023 - Present"),
+        ("Example College", "2019 - 2021"),
+    ]
 
 
 def test_bio_span_decoder_and_alignment():
@@ -299,8 +406,6 @@ def test_parser_dataset_generator_produces_valid_splits(tmp_path):
     assert sum(counts.values()) == 40
     train_lines = (tmp_path / "ds" / "train.jsonl").read_text(encoding="utf-8").splitlines()
     assert len(train_lines) > 0
-    import json
-
     sample = json.loads(train_lines[0])
     assert sample["language"] in {"en", "bn", "banglish"}
     for line in sample["lines"]:

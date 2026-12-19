@@ -8,7 +8,8 @@ backend/
   config.py           # Pydantic Settings
   schemas.py          # CV, matching and snapshot contracts
   extraction.py       # bounded layout-aware PDF/DOCX worker (+ optional local RapidOCR)
-  local_parser.py     # deterministic EN/BN rules + optional dual-head INT8 ONNX CV parser
+  local_parser.py     # EN/BN section reconstruction + optional dual-head INT8 ONNX CV parser
+  project_roles.py    # bundled three-line project classifier (project_roles.onnx)
   providers.py        # local, hybrid, hosted Gemini, and optional remote Ollama CV parsers
   advisor.py          # zero-API EN/BN LocalAdvisor + optional Gemini/Ollama Career Advisor
   encoding.py         # quantized ONNX query encoder
@@ -77,6 +78,10 @@ Activate the snapshot manually (`printf %s first-local > backend/index/current.t
 `GET /health` returns liveness (200) and readiness details. `GET /readyz` returns 503 until a compatible encoder, fresh index and configured parser exist. Provider reachability is `not_checked`: health checks do not send paid model requests.
 
 `POST /parse-cv` accepts multipart field `file` with PDF, DOCX, or image CVs (PNG, JPG, WebP). Limits are 10 MiB upload, 20 PDF pages, 30,000 extracted characters, 20 MiB expanded DOCX and 15 seconds extraction time. The extraction subprocess has no manually imposed memory or CPU resource limits. Temporary uploads are deleted after success or failure. Text-based PDFs use word-coordinate 2-column reading-order recovery before local parsing (`RuleBasedCVParser` + optional dual-head INT8 ONNX model in `backend/models/parser/`). Scanned/image-only PDFs and image uploads use local RapidOCR (`--group ocr`) when installed, or automatically route through Gemini multimodal parsing when `CV_PARSER_PROVIDER=hybrid` or `gemini` (non-vision providers like text-only Ollama without local OCR return 422).
+
+Both local modes use `backend/project_roles.onnx` for explicit project sections. The classifier uses text features of the previous, current and next lines to distinguish titles, descriptions, stacks, stack continuations and links. The decoder checks structural markers, joins wrapped lines and excludes standalone links from titles and skills. The CV schema has no project URL field. The optional dual-head model can recover entries before the first recognized section and cannot overwrite explicit project blocks. `local-rules` still denotes absence of the optional encoder.
+
+To regenerate the bundled classifier, run `python -m ml.train_parser.train_project_roles` from the repository root in a training environment with PyTorch, NumPy, ONNX and ONNX Runtime. It uses CUDA when available, trains on 15,000 synthetic project sections and checks CPU ONNX output against PyTorch on 800 sections with different names, tools and descriptions. These examples share layout templates; their line accuracy does not estimate real CV accuracy. Run `python -m eval.cv_parse_eval --provider local` in the backend environment to check reconstruction. Exact project count includes zero-project fixtures. Title, technology and description scores use only fixtures with annotated projects.
 
 The parser returns validated snake-case dates (`start_date`, `end_date`). Matching accepts legacy camel-case date input during migration. `POST /match-jobs?top=10` takes an envelope:
 

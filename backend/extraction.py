@@ -108,7 +108,7 @@ def extract_pdf_page_layout_text(page) -> str:
         left = sum(float(w["x1"]) <= gx - 4 for w in body)
         right = sum(float(w["x0"]) >= gx + 4 for w in body)
         overlap = len(body) - left - right
-        if overlap <= max(1, int(len(body) * 0.01)) and left >= 6 and right >= 6:
+        if overlap <= int(len(body) * 0.01) and left >= 6 and right >= 6:
             score = min(left, right)
             if score > best_score:
                 best_score = score

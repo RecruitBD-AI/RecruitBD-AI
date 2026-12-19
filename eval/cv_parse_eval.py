@@ -37,6 +37,19 @@ def score_parsed_cv(predicted: CV, fixture: dict) -> dict:
     hallucinated = sorted(predicted_skills & forbidden)
     min_exp = int(fixture.get("min_experience_count", 0))
     min_edu = int(fixture.get("min_education_count", 0))
+    projects = [e for e in predicted.experience if e.type == "project"]
+    expected = fixture.get("expected_projects", [])
+    titles = [e.title.casefold() for e in projects]
+    expected_titles = [e["title"].casefold() for e in expected]
+    _, _, title_f1 = set_f1(set(titles), set(expected_titles))
+    actual_tech = {(e.title.casefold(), t) for e in projects for t in skill_set(e.tech)}
+    expected_tech = {(e["title"].casefold(), t) for e in expected for t in skill_set(e["tech"])}
+    tech_precision, tech_recall, _ = set_f1(actual_tech, expected_tech)
+    descriptions_ok = all(
+        any(p.title.casefold() == e["title"].casefold() and e["description"] in p.description for p in projects)
+        for e in expected
+    )
+    jobs = len(predicted.experience) - len(projects)
     return {
         "name": fixture["name"],
         "language": fixture.get("language", "en"),
@@ -46,8 +59,15 @@ def score_parsed_cv(predicted: CV, fixture: dict) -> dict:
         "skill_f1": f1,
         "hallucinated_skills": hallucinated,
         "hallucination_free": len(hallucinated) == 0,
-        "experience_count_ok": len(predicted.experience) >= min_exp,
-        "education_count_ok": len(predicted.education) >= min_edu,
+        "experience_count_ok": jobs == fixture["expected_jobs"] if "expected_jobs" in fixture else jobs >= min_exp,
+        "education_count_ok": len(predicted.education) == fixture["expected_education"]
+        if "expected_education" in fixture
+        else len(predicted.education) >= min_edu,
+        "project_count_ok": len(projects) == len(expected),
+        "project_title_f1": title_f1,
+        "project_tech_precision": tech_precision,
+        "project_tech_recall": tech_recall,
+        "project_descriptions_ok": descriptions_ok,
     }
 
 
@@ -83,10 +103,24 @@ async def evaluate_fixtures(fixtures_path: Path, settings: Settings) -> dict:
     finally:
         await parser.close()
     total = max(len(results), 1)
+    # CVs without projects still test false positives, but should not inflate title or stack scores.
+    project_cases = [r for r, f in zip(results, fixtures, strict=True) if f.get("expected_projects")]
+
+    def project_mean(metric):
+        if not project_cases:
+            return None
+        return round(statistics.mean(r.get(metric, 0) for r in project_cases), 4)
+
     return {
         "provider": settings.parser_provider,
         "parser_mode": getattr(parser, "mode", settings.parser_provider),
         "fixtures_count": len(results),
+        "project_fixtures_count": len(project_cases),
+        "exact_project_count_rate": round(sum(r.get("project_count_ok", False) for r in results) / total, 4),
+        "mean_project_title_f1": project_mean("project_title_f1"),
+        "project_description_pass_rate": project_mean("project_descriptions_ok"),
+        "mean_project_tech_precision": project_mean("project_tech_precision"),
+        "mean_project_tech_recall": project_mean("project_tech_recall"),
         "schema_pass_rate": round(sum(r["schema_valid"] for r in results) / total, 4),
         "mean_skill_f1": round(sum(r.get("skill_f1", 0.0) for r in results) / total, 4),
         "hallucination_free_rate": round(sum(r.get("hallucination_free", False) for r in results) / total, 4),

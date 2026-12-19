@@ -48,6 +48,25 @@ def test_cv_parse_eval_detects_hallucinations():
     assert res_bad["hallucination_free"] is False and res_bad["hallucinated_skills"] == ["python"]
 
 
+def test_project_evaluation_rejects_oversegmentation_and_misattributed_skills():
+    fixture = {
+        "name": "project",
+        "expected_jobs": 0,
+        "expected_projects": [{"title": "Planner", "tech": ["Go"], "description": "Built reports."}],
+    }
+    cv = CV(
+        experience=[
+            {"type": "project", "title": "Planner", "description": "Built"},
+            {"type": "project", "title": "reports.", "tech": ["Go"]},
+        ]
+    )
+    scores = score_parsed_cv(cv, fixture)
+    assert not scores["project_count_ok"]
+    assert scores["project_title_f1"] < 1
+    assert scores["project_tech_precision"] == 0
+    assert not scores["project_descriptions_ok"]
+
+
 def test_feature_vector_and_ltr_reranker_integration(store, encoder, job):
     cv = CV(skills=["Python"], location="Dhaka", summary="Python developer")
     feats = extract_features(
