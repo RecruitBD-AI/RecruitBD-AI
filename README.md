@@ -92,5 +92,5 @@ After updating the [OpenAPI schema](docs/backend/openapi.json), run `bun run api
 ## Further reading
 
 - [Backend validation](docs/backend/VALIDATION.md) · [Request lifecycle](docs/diagrams/request-lifecycle.svg) · [Frontend workflow](docs/diagrams/frontend-workflow.svg)
-- [Model training](docs/ml/TRAINING.md) · [Model card and evaluation](docs/ml/MODEL_CARD.md) · [Training notebooks](ml/notebooks/)
+- [Model training](docs/ml/TRAINING.md) · [CV parser experiments](docs/ml/PARSER_RESEARCH.md) · [Model card and evaluation](docs/ml/MODEL_CARD.md) · [Training notebooks](ml/notebooks/)
 - [Database schema](docs/diagrams/database-schema.svg) · [License](LICENSE)

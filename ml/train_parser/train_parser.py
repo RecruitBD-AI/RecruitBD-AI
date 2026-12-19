@@ -1,4 +1,4 @@
-"""Train a shared-backbone dual-head multilingual MiniLM CV parser (Line Classifier + BIO NER)."""
+"""Fine-tune a multilingual encoder for line classification and BIO entity tagging."""
 
 from __future__ import annotations
 
@@ -142,7 +142,8 @@ def train_parser(
 
     DualHeadCVParser = build_dual_head_class()
     model = DualHeadCVParser(base_model, len(LINE_LABELS), len(NER_LABELS)).to(device)
-    optimizer = torch.optim.AdamW(model.parameters(), lr=learning_rate, weight_decay=0.01)
+    # Fused AdamW avoids an extra model-sized foreach buffer for large multilingual embeddings.
+    optimizer = torch.optim.AdamW(model.parameters(), lr=learning_rate, weight_decay=0.01, fused=pin)
     line_loss_fn = nn.CrossEntropyLoss()
     ner_loss_fn = nn.CrossEntropyLoss(ignore_index=-100)
     non_o_labels = [i for i in range(1, len(NER_LABELS))]
@@ -223,7 +224,7 @@ def train_parser(
 
     test_metrics = None
     if test_loader is not None and (best_dir / "weights.pt").is_file():
-        model.load_state_dict(torch.load(best_dir / "weights.pt", map_location=device, weights_only=True))
+        model.load_state_dict(torch.load(best_dir / "weights.pt", map_location="cpu", weights_only=True))
         t_lf1, t_nf1, t_comb = _evaluate(test_loader)
         test_metrics = {"test_line_macro_f1": t_lf1, "test_ner_micro_f1": t_nf1, "test_combined_f1": t_comb}
         cfg = json.loads((best_dir / "train_config.json").read_text(encoding="utf-8"))
@@ -239,7 +240,7 @@ def train_parser(
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Train dual-head multilingual MiniLM CV parser.")
+    parser = argparse.ArgumentParser(description="Fine-tune a multilingual dual-head CV parser.")
     parser.add_argument("--data-dir", type=Path, default=Path("work/parser_dataset"))
     parser.add_argument("--output-dir", type=Path, default=Path("work/parser_ckpt"))
     parser.add_argument("--base-model", default=DEFAULT_BASE_MODEL)
@@ -247,7 +248,12 @@ def main() -> None:
     parser.add_argument("--batch-size", type=int, default=32)
     parser.add_argument("--lr", type=float, default=4e-5)
     parser.add_argument("--max-length", type=int, default=96)
+    parser.add_argument("--seed", type=int, help="Seed PyTorch initialization, dropout and batch shuffling.")
     args = parser.parse_args()
+    if args.seed is not None:
+        import torch
+
+        torch.manual_seed(args.seed)
     summary = train_parser(
         args.data_dir,
         args.output_dir,

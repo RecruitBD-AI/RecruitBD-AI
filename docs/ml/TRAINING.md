@@ -1,6 +1,6 @@
 # Training Guide
 
-How to train, export, and activate the optional ML models. Everything works without them: the default `local-rules` parser and the `rules-v2` matcher need no training. Trained models only add accuracy on layouts the rules cannot handle.
+The default `local-rules` parser uses a bundled project classifier and needs no local training. The optional encoder adds line classification and entity extraction. See [CV parser experiments](PARSER_RESEARCH.md) for the project classifier, matched MiniLM and XLM-R fine-tuning runs, padding benchmarks, reproduction commands and deployment decision.
 
 | Model | Purpose | Trained locally? | Output (gitignored) |
 |---|---|---|---|
@@ -9,11 +9,11 @@ How to train, export, and activate the optional ML models. Everything works with
 | LightGBM reranker | Stage-2 `ltr-v2` scoring | Colab/Kaggle notebook | `ranker.onnx` + `ranker_meta.json` |
 | Distilled job extractor | Offline skill extraction at index time | Colab/Kaggle notebook | `student_extractor.json` |
 
-Model weights and bundles under `backend/models/` are not committed. Retrain or copy them onto each machine.
+Model weights and bundles under `backend/models/` are not committed. Retrain or copy them onto each machine. The small `backend/project_roles.onnx` classifier ships with the source.
 
 ## 1. Dual-head CV parser
 
-One shared `paraphrase-multilingual-MiniLM-L12-v2` encoder feeds two heads:
+One shared encoder (default `paraphrase-multilingual-MiniLM-L12-v2`, configurable via `--base-model`) feeds two heads:
 
 - **Line head**: classifies each CV line into one of 13 roles (`HEADER_NAME`, `CONTACT`, `SUMMARY`, `SECTION_HEADER`, `EXP_HEADER`, `EXP_BODY`, `PROJECT_HEADER`, `EDU_ENTRY`, `SKILL_LINE`, `CERT_LINE`, `LANG_LINE`, `REF_LINE`, `OTHER`).
 - **NER head**: tags tokens with 21 BIO labels (`NAME`, `TITLE`, `COMPANY`, `DATE_START`, `DATE_END`, `DEGREE`, `INSTITUTION`, `YEAR`, `LOCATION`, `SKILL`).

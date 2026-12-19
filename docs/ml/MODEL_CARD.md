@@ -36,10 +36,15 @@ Step-by-step commands, hardware notes, dataset templates, and training results a
 | Pure-NumPy Student Extractor | `python -m ml.distill_extractor.train_student` | `ml/notebooks/train_ltr_and_distill_colab.ipynb` | `student_extractor.json` |
 | LightGBM LambdaRank LTR | `python -m ml.train_ranker.train_ltr` | `ml/notebooks/train_ltr_and_distill_colab.ipynb` | `ranker.onnx` + `ranker_meta.json` |
 | Dual-Head EN/BN CV Parser | `python -m ml.train_parser.train_parser` | `ml/notebooks/train_cv_parser_colab.ipynb` | `parser_quantized.onnx` + `parser_bundle.json` |
+| Contextual project classifier | `python -m ml.train_parser.train_project_roles` | Local PyTorch training | `backend/project_roles.onnx` |
 
 ## 3. Evaluation & Benchmarks
 
-### Local CV Parser Benchmark (`eval/cv_fixtures/fixtures.json`, EN / BN / Banglish / Prompt-Injection)
+### CV parser: current decision
+
+Both local modes share the bundled 23,878-byte ONNX project classifier. MiniLM v2 remains the optional encoder. The full-parameter XLM-R Base pilot improved raw line classification but introduced a false project on one fixture and increased CPU latency. See [CV parser experiments](PARSER_RESEARCH.md) for the six-fixture evaluation, five-PDF checks, limitations, model hashes and reproduction instructions.
+
+### Historical local CV parser benchmark (four fixtures, before the project classifier)
 
 | Mode | Model / Size | Schema Pass | Hallucination-Free | Skill Recall | Mean Skill F1 | Headerless Exp/Edu Extraction | Median Latency (CPU) |
 |---|---|---:|---:|---:|---:|---|---:|
