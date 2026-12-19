@@ -65,3 +65,34 @@ For a private probe, use a local annotation file with `line_count`, zero-based `
 & $py -m ml.train_parser.probe_context --python .venv/Scripts/python.exe --pdf $privatePdf `
   --annotations "$run/case07.json" --checkpoint $base "$run/pilot" "$run/varied"
 ```
+
+## Layout experiment after `6a3373f`
+
+**Question:** do font size, boldness and column changes help the contextual head transfer to PDFs? We repeated the varied training run with the same split, seed, embedding checkpoint, optimizer and selection criterion. The control reproduced the previous contextual scores. The experimental head adds a bias-free linear projection of three features to each projected line before the GRU (384 additional weights). The masked evaluation disables this projection at inference on the same trained weights.
+
+The three features are majority-bold text, four times the relative font-size difference from the document median clipped to ±1, and a change in column from the previous line. Training and synthetic evaluation simulate typography based on the line role, with random perturbation and 15% plain documents. The augmented training views lack column annotations. The synthetic scores can therefore benefit from correlations built into the generator. For private evaluation, `layout.py` uses PDF glyphs and checks the ordered line digest against production extraction before combining features and embeddings. If a wrapped heading changes the alignment, the probe stops. The probe prints aggregate counts only.
+
+| Model | Section macro F1 | Start F1 | Heading F1 | All line labels correct per synthetic document |
+|---|---:|---:|---:|---:|
+| Text control | .9969 | .9878 | .9875 | 84.5% |
+| Layout | .9978 | .9801 | .9959 | 82.5% |
+| Layout, features masked | .9956 | .9576 | .9881 | 67.5% |
+
+| Private diagnostic | Correct section lines | Correct starts | False starts |
+|---|---:|---:|---:|
+| PDF 6, text | 43/82 | 6/10 | 12 |
+| PDF 6, layout | 40/82 | 8/10 | 13 |
+| PDF 6, masked | 38/82 | 6/10 | 13 |
+| PDF 7, text | 69/112 | 10/10 | 8 |
+| PDF 7, layout | 66/112 | 10/10 | 7 |
+| PDF 7, masked | 65/112 | 9/10 | 9 |
+
+PDF 6 covers education, professional experience, projects, skills, awards, publications and references. PDF 7 uses the earlier regions. Neither had a detected column transition. Across these known examples layout recovered two additional starts, with unchanged false starts and six fewer correct section lines. No evidence here establishes multi-column transfer. Keep the text control for future comparisons and retain V3.1 in production. The next useful test is whether realistic negative examples and a learned link from each body line to an entry reduce false starts without losing recall. Include real multi-column documents in a fresh evaluation.
+
+RTX 3070 Laptop GPU, PyTorch 2.16.0+cu132, 37,730 unique strings. Control selected epoch 7, layout epoch 6. Embedding 25.22 s; control 11.03 s; layout 9.98 s before masking; total 46.95 s; peak allocated 1,310 MiB. Single seed. Reproduce with the environment and variables above, using a separate output directory:
+
+```powershell
+& $py -m ml.train_parser.context_pilot --data "$run/data" --checkpoint $base --output "$run/layout" --augment --layout
+& $py -m ml.train_parser.probe_context --python .venv/Scripts/python.exe --pdf $privatePdf `
+  --annotations $privateAnnotations --checkpoint $base "$run/layout"
+```

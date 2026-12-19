@@ -180,3 +180,7 @@ Prioritize date punctuation, section boundaries, inline link removal and per-ent
 ## 8. Document context and training diversity
 
 We generated 50,000 synthetic views of 25,000 profiles and compared four heads on frozen XLM-R representations. Varying field order and prose during training increased the contextual model's entry-start F1 from 0.7698 to 0.9878 on the same synthetic test split. On a separate diagnostic using the known seventh PDF, correctly assigned lines increased from 26 to 69 of 112, with eight false entry starts remaining. Keep V3.1 in production. The [experiment record](DOCUMENT_CONTEXT.md) includes reproduction steps, limitations and the decision criteria for future runs.
+
+## 9. Layout features
+
+Adding typography and column transitions improved synthetic heading F1 but reduced exact labeling of synthetic documents from 84.5% to 82.5%. Across two known PDFs, the model detected 18/20 entry starts versus 16/20 for text alone. Both produced 20 extra starts. Section assignments declined from 112/194 to 106/194 correct lines. Neither PDF exercised the column feature. Keep the experimental weights local; see the [controlled comparison and masked evaluation](DOCUMENT_CONTEXT.md#layout-experiment-after-6a3373f).

@@ -6,6 +6,7 @@ import pytest
 from backend.schemas import CV
 from ml.train_parser.context_pilot import labels, load_split
 from ml.train_parser.documents import FAMILIES, documents, generate
+from ml.train_parser.layout import features, synthetic_features, text_digest
 from ml.train_parser.probe_context import score_ranges
 from ml.train_parser.variation import training_view
 
@@ -77,3 +78,26 @@ def test_private_probe_ignores_unannotated_regions_and_rejects_shifted_text():
     assert result["correct_sections"] == 2 and result["correct_starts"] == 1 and result["predicted_starts"] == 2
     with pytest.raises(ValueError):
         score_ranges(case, [], [])
+
+
+def test_pdf_style_features_are_relative_and_do_not_require_fonts():
+    rows = [
+        {"column": "left", "font_size": 15, "bold": True},
+        {"column": "left", "font_size": 10},
+        {"column": "right", "font_size": 10},
+        {"column": "right"},
+    ]
+    assert features(rows) == [[1, 1, 0], [0, 0, 0], [0, 0, 1], [0, 0, 0]]
+    assert features([{}, {}]) == [[0, 0, 0], [0, 0, 0]]
+    assert text_digest(["a", "bc"]) != text_digest(["ab", "c"])
+
+
+def test_layout_views_keep_alignment_without_mutating_document():
+    doc = next(d for d in documents(40, 42) if d["split"] == "train")
+    for view in (doc, training_view(doc, 42)):
+        before = json.dumps(view)
+        styles = synthetic_features(view, 42)
+        assert len(styles) == len(view["lines"])
+        assert styles == synthetic_features(view, 42)
+        assert all(len(row) == 3 and all(-1 <= v <= 1 for v in row) for row in styles)
+        assert json.dumps(view) == before

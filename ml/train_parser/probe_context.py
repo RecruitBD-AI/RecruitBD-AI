@@ -6,6 +6,7 @@ import subprocess
 from pathlib import Path
 
 from .context_pilot import ROLES, SECTIONS, build_head, encode
+from .layout import text_digest
 
 
 def score_ranges(case, sections, roles):
@@ -51,17 +52,30 @@ def probe(args):
         ]
     )
     lines = [line.strip() for line in json.loads(raw)["text"].splitlines() if line.strip()]
+    styles = None
+    if any(not (folder / "context.pt").is_file() for folder in args.runs):
+        raise ValueError("Each run must contain a trained context.pt checkpoint")
+    if any((folder / "layout.pt").exists() for folder in args.runs):
+        layout = json.loads(subprocess.check_output([str(args.python), "-m", "ml.train_parser.layout", str(args.pdf)]))
+        if layout["digest"] != text_digest(lines):
+            raise ValueError("PDF layout lines differ from production extraction; check alignment")
+        styles = torch.tensor(layout["features"]).unsqueeze(0)
     embeddings = encode(args.checkpoint, lines, "cuda" if torch.cuda.is_available() else "cpu").cpu()
     for folder in args.runs:
-        for name in ("line", "context"):
-            head = build_head(embeddings.size(1), name == "context")
+        for name in ("line", "context", "layout"):
+            if not (folder / f"{name}.pt").exists():
+                continue
+            head = build_head(embeddings.size(1), name != "line", name == "layout")
             head.load_state_dict(torch.load(folder / f"{name}.pt", map_location="cpu", weights_only=True))
             head.eval()
-            with torch.no_grad():
-                a, b = head(embeddings.unsqueeze(0), torch.tensor([len(lines)]))
-            sections = [SECTIONS[i] for i in a.argmax(-1)[0].tolist()]
-            roles = [ROLES[i] for i in b.argmax(-1)[0].tolist()]
-            print(folder.name, name, json.dumps(score_ranges(case, sections, roles)))
+            for variant in [name, "masked"] if name == "layout" else [name]:
+                with torch.no_grad():
+                    a, b = head(
+                        embeddings.unsqueeze(0), torch.tensor([len(lines)]), styles if variant == "layout" else None
+                    )
+                sections = [SECTIONS[i] for i in a.argmax(-1)[0].tolist()]
+                roles = [ROLES[i] for i in b.argmax(-1)[0].tolist()]
+                print(folder.name, variant, json.dumps(score_ranges(case, sections, roles)))
 
 
 if __name__ == "__main__":

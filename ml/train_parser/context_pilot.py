@@ -8,6 +8,7 @@ from itertools import islice
 from pathlib import Path
 
 from .documents import FAMILIES, SECTIONS
+from .layout import WIDTH, synthetic_features
 from .variation import training_view
 
 ROLES = ("heading", "start", "body")
@@ -47,7 +48,7 @@ def encode(checkpoint, texts, device):
     return torch.cat(vectors)
 
 
-def build_head(width, context):
+def build_head(width, context, layout=False):
     from torch import nn
 
     class DocumentHead(nn.Module):
@@ -60,9 +61,12 @@ def build_head(width, context):
                 else nn.Sequential(nn.Linear(128, 224), nn.GELU(), nn.Linear(224, 128))
             )
             self.out = nn.Linear(128, len(SECTIONS) + len(ROLES))
+            self.style = nn.Linear(WIDTH, 128, bias=False) if layout else None
 
-        def forward(self, x, lengths):
+        def forward(self, x, lengths, style=None):
             h = self.project(x)
+            if self.style is not None and style is not None:
+                h = h + self.style(style)
             if context:
                 packed = nn.utils.rnn.pack_padded_sequence(h, lengths, batch_first=True, enforce_sorted=False)
                 packed, _ = self.sequence(packed)
@@ -115,34 +119,35 @@ def train(args):
     for s, rows in docs.items():
         ids = pad_sequence([torch.tensor([table[line["text"]] for line in d["lines"]]) for d in rows], batch_first=True)
         targets = pad_sequence([torch.tensor(labels(d)) for d in rows], batch_first=True, padding_value=-100)
-        data[s] = ids.to(device), targets.to(device), torch.tensor([len(d["lines"]) for d in rows])
+        styles = pad_sequence([torch.tensor(synthetic_features(d, args.seed)) for d in rows], batch_first=True)
+        data[s] = ids.to(device), targets.to(device), torch.tensor([len(d["lines"]) for d in rows]), styles.to(device)
     args.output.mkdir(parents=True, exist_ok=True)
-    for name in ("line", "context"):
+    for name in ("context", "layout") if args.layout else ("line", "context"):
         torch.manual_seed(args.seed)
-        head = build_head(vectors.size(1), name == "context").to(device)
+        head = build_head(vectors.size(1), name != "line", name == "layout").to(device)
         opt = torch.optim.AdamW(head.parameters(), lr=0.002)
         loss = torch.nn.CrossEntropyLoss()
         run_start = time.perf_counter()
 
         @torch.no_grad()
-        def evaluate(split):
+        def evaluate(split, mask=False):
             head.eval()
-            ids, y, lengths = data[split]
+            ids, y, lengths, styles = data[split]
             predictions = []
             for i in range(0, len(ids), 64):
-                logits = head(vectors[ids[i : i + 64]], lengths[i : i + 64])
+                logits = head(vectors[ids[i : i + 64]], lengths[i : i + 64], None if mask else styles[i : i + 64])
                 predictions.append(torch.stack([z.argmax(-1) for z in logits], dim=-1))
             return y.cpu(), torch.cat(predictions).cpu()
 
         best = -1
         history = []
         checkpoint = args.output / f"{name}.pt"
-        ids, targets, lengths = data["train"]
+        ids, targets, lengths, styles = data["train"]
         for epoch in range(args.epochs):
             head.train()
             for batch in torch.randperm(len(ids), generator=torch.Generator().manual_seed(args.seed + epoch)).split(64):
                 opt.zero_grad()
-                sections, roles = head(vectors[ids[batch]], lengths[batch])
+                sections, roles = head(vectors[ids[batch]], lengths[batch], styles[batch])
                 y = targets[batch]
                 objective = loss(sections.transpose(1, 2), y[:, :, 0]) + loss(roles.transpose(1, 2), y[:, :, 1])
                 objective.backward()
@@ -170,6 +175,8 @@ def train(args):
             "groups": groups,
             "seconds": round(time.perf_counter() - run_start, 2),
         }
+        if name == "layout":
+            report[name]["masked_test"] = metrics(*evaluate("test", mask=True))
         print(name, report[name]["test"], flush=True)
     report["seconds"] = round(time.perf_counter() - start, 2)
     if device == "cuda":
@@ -184,6 +191,7 @@ if __name__ == "__main__":
     cli.add_argument("--output", type=Path, required=True)
     cli.add_argument("--seed", type=int, default=42)
     cli.add_argument("--augment", action="store_true")
+    cli.add_argument("--layout", action="store_true", help="Compare contextual heads with and without style features")
     cli.add_argument("--train", type=int, default=2400)
     cli.add_argument("--evaluate", type=int, default=400)
     cli.add_argument("--epochs", type=int, default=8)
