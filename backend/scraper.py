@@ -3,7 +3,9 @@
 import argparse
 import asyncio
 import csv
+from email.utils import parsedate_to_datetime
 from pathlib import Path
+from time import monotonic, time
 
 import httpx
 
@@ -13,6 +15,7 @@ LIST_URL = "https://gateway.bdjobs.com/recruitment-account-test/api/JobSearch/Ge
 DETAIL_URL = "https://gateway.bdjobs.com/ActtivejobsTest/api/JobSubsystem/jobDetails"
 DETAIL_CONCURRENCY = 6
 MAX_CONSECUTIVE_ERRORS = 64
+REQUEST_INTERVAL = 1.5
 LIST_BATCH_SIZE = 8
 
 FIELD_MAPPINGS = {
@@ -48,11 +51,34 @@ def adapt(detail: dict) -> dict:
 def _retry_delay(attempt: int, response: httpx.Response | None = None) -> float:
     if response is not None and response.status_code == 429:
         retry_after = response.headers.get("Retry-After", "").strip()
+        if retry_after.isascii() and retry_after.isdigit():
+            return float(retry_after)
         try:
-            return max(0.0, min(float(retry_after), 10.0))
-        except ValueError:
-            pass
+            return max(0.0, parsedate_to_datetime(retry_after).timestamp() - time())
+        except (TypeError, ValueError, OverflowError):
+            return 60.0 * (2**attempt)
     return min(0.5 * (2**attempt), 4.0)
+
+
+class RequestPacer:
+    """Share one request schedule across listing pages, detail workers and retries."""
+
+    def __init__(self):
+        self.lock = asyncio.Lock()
+        self.next_request = 0.0
+
+    async def before_request(self, request: httpx.Request) -> None:
+        async with self.lock:
+            # An in-flight request can extend the cooldown while we sleep.
+            while (delay := self.next_request - monotonic()) > 0:
+                await asyncio.sleep(delay)
+            self.next_request = monotonic() + REQUEST_INTERVAL
+
+    async def after_response(self, response: httpx.Response) -> None:
+        if response.status_code == 429:
+            delay = _retry_delay(0, response)
+            self.next_request = max(self.next_request, monotonic() + delay)
+            print(f"Rate limited; pausing all requests for {delay:.0f}s", flush=True)
 
 
 async def fetch(client: httpx.AsyncClient, url: str, params: dict) -> dict:
@@ -103,8 +129,12 @@ def _write_rows_atomic(output: Path, rows: list[dict]) -> None:
 async def scrape(output: Path, limit: int | None = None) -> None:
     timeout = httpx.Timeout(10.0, connect=5.0)
     limits = httpx.Limits(max_connections=DETAIL_CONCURRENCY, max_keepalive_connections=DETAIL_CONCURRENCY)
+    pacer = RequestPacer()
     async with httpx.AsyncClient(
-        timeout=timeout, limits=limits, headers={"User-Agent": "RecruitBD-indexer/2.0"}
+        timeout=timeout,
+        limits=limits,
+        headers={"User-Agent": "RecruitBD-indexer/2.0"},
+        event_hooks={"request": [pacer.before_request], "response": [pacer.after_response]},
     ) as client:
         print("Fetching job listings (page 1)...", flush=True)
         initial = await fetch(client, LIST_URL, {"isPro": 1, "rpp": 50, "pg": 1})

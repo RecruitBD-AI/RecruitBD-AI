@@ -8,6 +8,44 @@ from backend import scraper
 from backend.scraper import EXPECTED_FIELDS, adapt, fetch, scrape
 
 
+@pytest.fixture(autouse=True)
+def disable_real_waits(monkeypatch):
+    monkeypatch.setattr(scraper, "REQUEST_INTERVAL", 0)
+
+
+def test_rate_limit_extends_wait_for_all_workers(monkeypatch):
+    clock = 0.0
+    starts = []
+    pacer = scraper.RequestPacer()
+    request = httpx.Request("GET", "https://example.test")
+
+    async def sleep(delay):
+        nonlocal clock
+        if clock == 0:
+            await pacer.after_response(httpx.Response(429, headers={"Retry-After": "120"}))
+        clock += delay
+
+    async def worker():
+        await pacer.before_request(request)
+        starts.append(clock)
+
+    async def run():
+        await asyncio.gather(worker(), worker(), worker())
+
+    monkeypatch.setattr(scraper, "REQUEST_INTERVAL", 1.5)
+    monkeypatch.setattr(scraper, "monotonic", lambda: clock)
+    monkeypatch.setattr(scraper.asyncio, "sleep", sleep)
+    asyncio.run(run())
+    assert starts == [0, 120, 121.5]
+
+
+def test_retry_after_http_date_and_missing_header(monkeypatch):
+    monkeypatch.setattr(scraper, "time", lambda: 0)
+    response = httpx.Response(429, headers={"Retry-After": "Thu, 01 Jan 1970 00:02:00 GMT"})
+    assert scraper._retry_delay(0, response) == 120
+    assert scraper._retry_delay(0, httpx.Response(429)) == 60
+
+
 def test_source_adapter_preserves_missing_experience_and_cleans_html():
     row = adapt(
         {
