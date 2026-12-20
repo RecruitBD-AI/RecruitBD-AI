@@ -60,3 +60,42 @@ The model selected epoch 7 (38,612 unique strings, 114.45 s, 1,313 MiB peak allo
 On the challenge, section assignments improved to 3,725/5,066, but starts fell from 608 to 570 of 945 with the same 72 extras. On the print holdout the model correctly labeled 1,372/1,384 section lines and found 286/286 starts with zero extras. On the original generator it labeled 10,650/10,695 sections correctly and found 2,323/2,346 starts with 40 extras.
 
 **Decision:** retain V3.1. The negative examples warrant a repeat across multiple seeds and independently annotated real CVs. The remaining false starts and high-confidence errors prevent deployment.
+
+## Matched repeats and expanded regression checks
+
+We repeated both extracted and negative-example training with seeds 42, 73 and 101. Only initialization, dropout and batch shuffling vary. PDF seed 81 and augmentation seed 42 stay fixed. Each arm encodes its own fixed lines once and reuses them across seeds. Checkpoint selection stays on the original development set. Seed 42 reproduced both previous checkpoint hashes. This measures sensitivity to training randomness on one dataset; the runs are not independent document samples.
+
+We annotated four more previously supplied PDFs before scoring them. We omitted the duplicate extraction, yielding six distinct texts, 360 labeled lines and 43 starts. We used a single annotation pass, without independent review. Headers and summaries were excluded. For education, the first institution or degree line starts the record; coursework and duration lines continue it. The annotations cover 140 project, 61 experience, 50 education, 47 skill, 33 publication, 22 award and seven reference lines. These are regression checks on familiar CVs. No private examples were used to fit the heads or select epochs.
+
+| Seed | Arm | Correct starts / 43 | False starts | Correct sections / 360 | Selected epoch | Head seconds | SHA-256 prefix |
+|---|---|---:|---:|---:|---:|---:|---|
+| 42 | PDF | 38 | 44 | 242 | 8 | 11.92 | `783d521b8af6` |
+| 42 | PDF + negatives | 37 | 22 | 251 | 7 | 11.24 | `5b014a924d06` |
+| 73 | PDF | 37 | 44 | 246 | 8 | 11.19 | `c59e1becfb8d` |
+| 73 | PDF + negatives | 34 | 22 | 241 | 8 | 10.75 | `2d67e6379f6c` |
+| 101 | PDF | 38 | 45 | 253 | 6 | 11.65 | `c017a29029b9` |
+| 101 | PDF + negatives | 34 | 21 | 248 | 7 | 11.97 | `8e9d66f60d44` |
+
+The RTX 3070 Laptop GPU used 1,313 MiB peak allocated memory. Shared embedding time was 27.01 seconds for PDF and 21.15 seconds for PDF + negatives, excluded from the head times above. These timings exclude the separate scoring pass.
+
+Mean metrics below pool line counts within each seed, then average the three seeds. Start F1 is the harmonic mean of precision and recall. The challenge uses the same 189 evaluation-only views as before.
+
+| Evaluation | PDF start F1 | With negatives | PDF section accuracy | With negatives |
+|---|---:|---:|---:|---:|
+| Six private documents | .6026 | .7021 | .6861 | .6852 |
+| Independent challenge templates | .7365 | .7012 | .5942 | .7313 |
+| Original synthetic slice | .9743 | .9607 | .9965 | .9968 |
+| Print holdout | .9965 | .9983 | .9882 | .9921 |
+
+Private precision rose from .4593 to .6175; recall fell from .8760 to .8140. The paired F1 gain ranged from .0901 to .1175. On the original two cases, false starts fell from 33/33/32 to 14/13/12 in seed order. On the four additional cases they fell from 11/11/13 to 8/9/9, and correct starts fell from 19/19/19 to 18/18/17 out of 23. Publication false starts on the six cases fell from 13/12/12 to 1/1/2. Education remained the largest source of false starts after augmentation (8/9/9). The challenge lost start F1 under all three seeds.
+
+**Decision:** keep the serving model unchanged. More negative examples improve precision on these documents, with a measurable recall cost. The next evaluation needs fresh, consented documents and independent annotations. Include multiple education and employment formats and report both missed and spurious entries.
+
+```powershell
+$out = 'work/pdf_v34/repeats'
+& $py -m ml.train_parser.pdf_pilot --data work/context_v32/data --pdf-data "$run/data" `
+  --checkpoint work/xlmr_pilot/checkpoint/best --output $out --seeds 42 73 101
+.venv/Scripts/python.exe -m ml.train_parser.seed_metrics "$out/seed_comparison.json" --output "$out/summary.json"
+```
+
+For the expanded pass, repeat the pilot command with `--score-only` and one `--private $pdf $annotations` pair per distinct case, then rerun the summary. The private groups follow argument order. The scoring pass rejects exact duplicate extracted texts and overwrites the previous comparison in the specified output directory.

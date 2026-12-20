@@ -1,10 +1,54 @@
+from types import SimpleNamespace
+
+import numpy as np
 import pytest
 
 from ml.train_parser.pdf_dataset import align, roundtrip
 from ml.train_parser.pdf_profiles import profiles
-from ml.train_parser.pdf_pilot import training_mix
+from ml.train_parser.pdf_pilot import training_mix, private_groups, start_breakdown
 from ml.train_parser.negative_views import add_negatives
-from ml.train_parser.context_pilot import owner_targets
+from ml.train_parser.context_pilot import SECTIONS, owner_targets
+
+
+def test_private_repeats_reject_duplicate_extractions(monkeypatch):
+    monkeypatch.setattr("ml.train_parser.pdf_pilot.private_document", lambda *_: (["same", "lines"], None))
+    args = SimpleNamespace(python=None, private=[("first", "a"), ("second", "b")])
+    with pytest.raises(ValueError, match="Duplicate extracted"):
+        private_groups(args)
+
+
+def test_start_errors_are_attributed_to_the_gold_section():
+    ids = np.array([SECTIONS.index(s) for s in ["skills", "projects", "projects", "projects"]])
+    counts = start_breakdown(ids, np.array([0, 1, 0, 1]), np.array([True, True, True, False]))
+    assert counts["skills"] == {"lines": 1, "expected": 0, "missed": 0, "extra": 1}
+    assert counts["projects"] == {"lines": 3, "expected": 2, "missed": 1, "extra": 1}
+
+
+def test_matched_seeds_share_frozen_vectors_and_separate_outputs(tmp_path, monkeypatch):
+    torch = pytest.importorskip("torch")
+    from ml.train_parser import context_pilot
+
+    docs = {d["split"]: [d] for d in profiles(10, 81)}
+    args = SimpleNamespace(seed=42, output=tmp_path, checkpoint=None)
+    encodes = []
+
+    def encode(checkpoint, texts, device):
+        encodes.append(len(texts))
+        return torch.zeros(len(texts), 8)
+
+    runs = []
+
+    def fit(run_args, docs, data, vectors, device, report, start, context_only):
+        assert context_only and report["settings"]["seed"] == str(run_args.seed)
+        runs.append((run_args.seed, run_args.output, id(vectors), id(data)))
+
+    monkeypatch.setattr(context_pilot, "encode", encode)
+    monkeypatch.setattr(context_pilot, "fit_heads", fit)
+    context_pilot.train(args, documents=docs, context_only=True, seeds=[42, 73])
+    assert len(encodes) == 1
+    assert [r[:2] for r in runs] == [(42, tmp_path / "42"), (73, tmp_path / "73")]
+    assert runs[0][2:] == runs[1][2:]
+    assert args.output == tmp_path
 
 
 def test_negative_views_preserve_anchors_and_do_not_modify_holdouts():

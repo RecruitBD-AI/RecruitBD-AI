@@ -135,7 +135,7 @@ def metrics(gold, pred):
     return result
 
 
-def train(args, *, documents=None, context_only=False):
+def train(args, *, documents=None, context_only=False, seeds=None):
     import torch
     from torch.nn.utils.rnn import pad_sequence
 
@@ -174,6 +174,22 @@ def train(args, *, documents=None, context_only=False):
         )
         styles = pad_sequence([torch.tensor(synthetic_features(d, args.seed)) for d in rows], batch_first=True)
         data[s] = ids.to(device), targets.to(device), torch.tensor([len(d["lines"]) for d in rows]), styles.to(device)
+    if seeds is not None:
+        if not context_only:
+            raise ValueError("Repeated runs require the context head")
+        for seed in seeds:
+            run_args = argparse.Namespace(**vars(args))
+            run_args.seed = seed
+            run_args.output = args.output / str(seed)
+            run_report = {**report, "settings": {k: str(v) for k, v in vars(run_args).items()}}
+            fit_heads(run_args, docs, data, vectors, device, run_report, time.perf_counter(), context_only)
+        return
+    fit_heads(args, docs, data, vectors, device, report, start, context_only)
+
+
+def fit_heads(args, docs, data, vectors, device, report, start, context_only):
+    import torch
+
     args.output.mkdir(parents=True, exist_ok=True)
     models = ("context", "layout") if args.layout else ("line", "context")
     if args.links:

@@ -196,3 +196,7 @@ The frozen contextual head labeled 10,649/10,695 section lines correctly on new 
 ## 12. Rendered PDF training and misleading entry cues
 
 The [PDF pilot](PDF_TRAINING.md) verified 500 synthetic PDF round trips. PDF-trained context recovered 19/20 entry starts on two known private cases with 33 extras. Adding dated citations, awards and other non-entry lines retained 19/20 and reduced extras to 14, but challenge start recall declined. No experimental weights were promoted.
+
+## 13. Matched training seeds
+
+Across [three matched repeats and six known CVs](PDF_TRAINING.md#matched-repeats-and-expanded-regression-checks), extra negative examples raised mean entry-start F1 from .6026 to .7021. Precision improved, recall declined, and the independent synthetic challenge lost start F1 on every seed. Most of the gain came from the original two private cases. Keep V3.1 active pending independent real-document validation.
