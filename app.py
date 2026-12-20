@@ -13,6 +13,7 @@ import gradio as gr  # noqa: E402
 import uvicorn  # noqa: E402
 
 from backend.app import create_app  # noqa: E402
+from scripts.parser_release import space_parser  # noqa: E402
 from scripts.prepare_model import prepare_model  # noqa: E402
 
 try:
@@ -67,7 +68,7 @@ with gr.Blocks(title="RecruitBD-AI API") as demo:
 demo.launch = lambda *_args, **_kwargs: None
 
 ensure_model_bundle()
-app = gr.mount_gradio_app(create_app(), demo, path="/")
+app = gr.mount_gradio_app(create_app(parser_factory=space_parser), demo, path="/")
 
 
 if __name__ == "__main__":

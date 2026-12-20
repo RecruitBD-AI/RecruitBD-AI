@@ -346,6 +346,7 @@ def create_app(
             "jobs_indexed": index["jobs_indexed"],
             "snapshot": index,
             "parser_configured": app.state.parser is not None,
+            "parser_model_revision": getattr(app.state.parser, "model_revision", None),
             "parser_mode": getattr(app.state.parser, "mode", settings.parser_provider)
             if app.state.parser is not None
             else None,

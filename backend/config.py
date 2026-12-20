@@ -23,7 +23,7 @@ class Settings(BaseSettings):
         default="local", validation_alias=AliasChoices("CV_PARSER_PROVIDER", "PARSER_PROVIDER")
     )
     advisor_provider: Literal["local", "gemini", "ollama"] = Field(default="local", validation_alias="ADVISOR_PROVIDER")
-    parser_model_dir: Path = Path("backend/models/parser")
+    parser_model_dir: Path | None = Path("backend/models/parser")
     hybrid_confidence_threshold: float = Field(default=0.55, ge=0.0, le=1.0)
     enable_local_ocr: bool = True
     google_api_key: SecretStr = Field(default=SecretStr(""), repr=False)

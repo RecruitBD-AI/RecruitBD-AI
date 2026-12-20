@@ -19,6 +19,31 @@ The [PDF training pilot](PDF_TRAINING.md) compares logical profile lines with th
 
 Model weights and bundles under `backend/models/` are not committed. Retrain or copy them onto each machine. The small `backend/project_roles.onnx` classifier ships with the source.
 
+### Release the MiniLM parser to the existing Hugging Face Space
+
+The Space sync workflow copies `app.py`, `backend/` and `scripts/` from `main`, excluding local weights. Deploy the updated code before setting the release pin. The embedding model and job index use their existing configuration. This release path accepts the quantized dual-head parser only. Experimental `context.pt` heads require a different runtime.
+
+1. From the repository root, validate the local bundle and run sample inference. Authenticate locally with a Hugging Face account allowed to create and write the private model repository. Keep credentials out of Git.
+
+   ```powershell
+   uv run --locked --group index python -m scripts.parser_release
+   hf auth login
+   uv run --locked --group index python -m scripts.parser_release --publish
+   ```
+
+2. The publisher creates or reuses `AtifChy/RecruitBD-Parser`, refuses a public destination, and uploads only `parser_bundle.json`, `parser_quantized.onnx`, `tokenizer.json` and `tokenizer_config.json`. Use `--repo owner/name` for a different private repository. Record the printed `PARSER_MODEL_REPO` and `PARSER_RELEASE` values with the release.
+3. In [Space settings](https://huggingface.co/spaces/AtifChy/RecruitBD-AI/settings), add `PARSER_HF_TOKEN` as a **secret** with read access to the model. The GitHub Actions `HF_TOKEN` used for Space sync is separate. Add the two printed values as **variables**, setting `PARSER_RELEASE` last. It combines the immutable 40-character model commit and the 64-character manifest SHA-256 with a colon. Keep `CV_PARSER_PROVIDER=hybrid` to retain the current retry policy.
+4. After restart, check the active revision and mode:
+
+   ```powershell
+   Invoke-RestMethod https://atifchy-recruitbd-ai.hf.space/health |
+       Select-Object parser_mode, parser_model_revision, ready
+   ```
+
+   Expect `hybrid(local-onnx)` and the exact pinned commit. A local-only provider reports `local-onnx`. Readiness also depends on the embedding model and a fresh job index. Verify a synthetic CV before using the release.
+
+Startup prefers the Hub cache and checks the manifest, payload digests and sample inference before serving. If loading fails, the Space logs the exception type, uses rules and reports a null revision. A corrupted cache may need clearing. For rollback, restore the prior `PARSER_RELEASE` and corresponding repository, or remove the pin to restore normal local bundle discovery. Restart and verify `/health` again.
+
 ## 1. Dual-head CV parser
 
 One shared encoder (default `paraphrase-multilingual-MiniLM-L12-v2`, configurable via `--base-model`) feeds two heads:
