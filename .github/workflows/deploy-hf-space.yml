@@ -51,6 +51,24 @@ jobs:
           requests
           EOF
 
+      - name: Configure private parser access on the Space
+        if: steps.auth.outputs.configured == 'true' && github.ref == 'refs/heads/main'
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          PARSER_HF_TOKEN: ${{ secrets.PARSER_HF_TOKEN }}
+        run: |
+          if [ -n "$PARSER_HF_TOKEN" ]; then
+            uvx --from huggingface-hub==2.8.0 python -c '
+          import os
+          from huggingface_hub import HfApi
+
+          api = HfApi(token=os.environ["HF_TOKEN"])
+          space = "AtifChy/RecruitBD-AI"
+          if os.environ["GITHUB_EVENT_NAME"] == "workflow_dispatch" or "PARSER_HF_TOKEN" not in api.get_space_secrets(space):
+              api.add_space_secret(space, "PARSER_HF_TOKEN", os.environ["PARSER_HF_TOKEN"].strip())
+          '
+          fi
+
       - name: Sync backend files to Hugging Face Space
         if: steps.auth.outputs.configured == 'true'
         env:

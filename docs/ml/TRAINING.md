@@ -32,7 +32,7 @@ The Space sync workflow copies `app.py`, `backend/` and `scripts/` from `main`, 
    ```
 
 2. The publisher creates or reuses `AtifChy/RecruitBD-Parser`, refuses a public destination, and uploads only `parser_bundle.json`, `parser_quantized.onnx`, `tokenizer.json` and `tokenizer_config.json`. Use `--repo owner/name` for a different private repository. Record the printed `PARSER_MODEL_REPO` and `PARSER_RELEASE` values with the release.
-3. In [Space settings](https://huggingface.co/spaces/AtifChy/RecruitBD-AI/settings), add `PARSER_HF_TOKEN` as a **secret** with read access to the model. The GitHub Actions `HF_TOKEN` used for Space sync is separate. Add the two printed values as **variables**, setting `PARSER_RELEASE` last. It combines the immutable 40-character model commit and the 64-character manifest SHA-256 with a colon. Keep `CV_PARSER_PROVIDER=hybrid` to retain the current retry policy.
+3. Add `PARSER_HF_TOKEN` as a GitHub Actions repository secret with read access to the model. The deployment workflow on `main` copies it to the Space secrets using the separate `HF_TOKEN` with Space write access. Run the workflow manually on `main` after rotating the token. Removing the GitHub secret skips synchronization; revoke the old token and remove it from the Space as well. In [Space settings](https://huggingface.co/spaces/AtifChy/RecruitBD-AI/settings), add the two printed values as **variables**, setting `PARSER_RELEASE` last. It combines the immutable 40-character model commit and the 64-character manifest SHA-256 with a colon. Keep `CV_PARSER_PROVIDER=hybrid` to retain the current retry policy.
 4. After restart, check the active revision and mode:
 
    ```powershell
