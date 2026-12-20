@@ -192,3 +192,7 @@ The [entry ownership pilot](DOCUMENT_CONTEXT.md#entry-ownership-pilot) trained a
 ## 11. Confidence under distribution shift
 
 The frozen contextual head labeled 10,649/10,695 section lines correctly on new views from the original generator, versus 2,894/5,066 on separately written templates. Fitting a temperature on the original generator increased high-confidence section errors on two known private documents from 37 to 54. At equal review volume, ranking by agreement with two other heads left 39 errors. Keep the current production scoring and collect independent human annotations before selecting a threshold. See [calibration results and annotation protocol](CALIBRATION.md).
+
+## 12. Rendered PDF training and misleading entry cues
+
+The [PDF pilot](PDF_TRAINING.md) verified 500 synthetic PDF round trips. PDF-trained context recovered 19/20 entry starts on two known private cases with 33 extras. Adding dated citations, awards and other non-entry lines retained 19/20 and reduced extras to 14, but challenge start recall declined. No experimental weights were promoted.

@@ -8,6 +8,8 @@ The [document context pilot](DOCUMENT_CONTEXT.md) covers V3.2 data generation, t
 
 Use the [calibration and annotation protocol](CALIBRATION.md) to compare the frozen heads on unfamiliar templates or validate paired local annotations. The challenge generator is evaluation-only.
 
+The [PDF training pilot](PDF_TRAINING.md) compares logical profile lines with the same examples rendered and re-extracted through the production PDF reader.
+
 | Model | Purpose | Trained locally? | Output (gitignored) |
 |---|---|---|---|
 | Dual-head CV parser | Line roles + BIO entity spans for CVs | Yes, GPU or Colab | `backend/models/parser/` |

@@ -135,14 +135,18 @@ def metrics(gold, pred):
     return result
 
 
-def train(args):
+def train(args, *, documents=None, context_only=False):
     import torch
     from torch.nn.utils.rnn import pad_sequence
 
     start = time.perf_counter()
     device = "cuda" if torch.cuda.is_available() else "cpu"
-    docs = {s: load_split(args.data, s, args.train if s == "train" else args.evaluate) for s in FAMILIES}
-    if args.augment:
+    docs = (
+        documents
+        if documents is not None
+        else {s: load_split(args.data, s, args.train if s == "train" else args.evaluate) for s in FAMILIES}
+    )
+    if documents is None and args.augment:
         docs["train"] = [training_view(d, args.seed) if d["id"].endswith("-1") else d for d in docs["train"]]
     texts = sorted(
         {line["text"] for rows in docs.values() for d in rows for line in d["lines"]}, key=lambda t: (len(t), t)
@@ -172,7 +176,11 @@ def train(args):
         data[s] = ids.to(device), targets.to(device), torch.tensor([len(d["lines"]) for d in rows]), styles.to(device)
     args.output.mkdir(parents=True, exist_ok=True)
     models = ("context", "layout") if args.layout else ("line", "context")
-    for name in ("context", "links") if args.links else models:
+    if args.links:
+        models = ("context", "links")
+    if context_only:
+        models = ("context",)
+    for name in models:
         torch.manual_seed(args.seed)
         head = build_head(vectors.size(1), name != "line", name == "layout", name == "links").to(device)
         opt = torch.optim.AdamW(head.parameters(), lr=0.002)

@@ -32,6 +32,7 @@ build-backend = "uv_build"
 dev = ["pytest>=9.2.0,<10", "ruff>=0.17.8,<0.18", "psutil>=7,<8"]
 index = ["beautifulsoup4>=4.15,<5", "huggingface-hub>=2.4,<3", "fastembed>=0.10.0,<0.11"]
 ocr = ["rapidocr-onnxruntime>=1.4,<2"]
+pdf-training = ["reportlab>=4.4,<5"]
 ml = [
     "lightgbm>=4.6,<5",
     "scikit-learn>=1.6,<2",
