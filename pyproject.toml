@@ -25,20 +25,20 @@ dependencies = [
 recruitbd-ai = "backend.main:main"
 
 [build-system]
-requires = ["uv_build>=0.13.16,<0.14.0"]
+requires = ["uv_build>=0.13.16,<0.15.0"]
 build-backend = "uv_build"
 
 [dependency-groups]
 dev = ["pytest>=9.2.0,<10", "ruff>=0.17.8,<0.18", "psutil>=7,<8"]
 index = ["beautifulsoup4>=4.15,<5", "huggingface-hub>=2.4,<3", "fastembed>=0.10.0,<0.11"]
 ocr = ["rapidocr-onnxruntime>=1.4,<2"]
-pdf-training = ["reportlab>=4.4,<5"]
+pdf-training = ["reportlab>=4.4,<6"]
 ml = [
     "lightgbm>=4.6,<5",
     "scikit-learn>=1.6,<2",
     "onnxmltools>=1.13,<2",
     "onnx>=1.17,<2",
-    "sentence-transformers>=4.0,<6",
+    "sentence-transformers>=4.0,<7",
     "datasets>=5.2.0,<6",
 ]
 
